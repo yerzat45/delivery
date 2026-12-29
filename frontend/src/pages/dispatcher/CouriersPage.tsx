@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ApiError, createCourier, fetchCouriers, updateCourier, type Courier } from '../../api'
+import { ApiError, createCourier, fetchCouriers, setCourierPassword, updateCourier, type Courier } from '../../api'
 
 export function CouriersPage() {
   const queryClient = useQueryClient()
@@ -77,6 +77,7 @@ export function CouriersPage() {
                 <th>Телефон</th>
                 <th>Заявок в работе</th>
                 <th>Статус</th>
+                <th>Вход с телефона</th>
                 <th />
               </tr>
             </thead>
@@ -87,6 +88,9 @@ export function CouriersPage() {
                   <td className="nowrap">{c.phone}</td>
                   <td>{c.active_orders}</td>
                   <td>{c.is_active ? <span className="ok">работает</span> : <span className="muted">отключён</span>}</td>
+                  <td>
+                    <PasswordCell courier={c} />
+                  </td>
                   <td>
                     <button type="button" disabled={toggle.isPending} onClick={() => toggle.mutate(c)}>
                       {c.is_active ? 'Отключить' : 'Включить'}
@@ -99,5 +103,61 @@ export function CouriersPage() {
         )}
       </section>
     </section>
+  )
+}
+
+/** Диспетчер задаёт курьеру пароль; логин курьера — его телефон. */
+function PasswordCell({ courier }: { courier: Courier }) {
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [password, setPassword] = useState('')
+  const [done, setDone] = useState(false)
+  const mutation = useMutation({
+    mutationFn: () => setCourierPassword(courier.id, password),
+    onSuccess: () => {
+      setOpen(false)
+      setPassword('')
+      setDone(true)
+      queryClient.invalidateQueries({ queryKey: ['couriers'] })
+    },
+  })
+
+  if (!open) {
+    return (
+      <span className="password-cell">
+        {courier.has_account ? <span className="ok">есть</span> : <span className="muted">нет</span>}
+        {done && <small className="ok"> пароль сохранён</small>}
+        <button type="button" className="link" onClick={() => (setOpen(true), setDone(false))}>
+          {courier.has_account ? 'Сменить пароль' : 'Задать пароль'}
+        </button>
+      </span>
+    )
+  }
+  return (
+    <form
+      className="password-form"
+      onSubmit={(e) => {
+        e.preventDefault()
+        mutation.mutate()
+      }}
+    >
+      <input
+        type="text"
+        autoComplete="new-password"
+        placeholder="Новый пароль, от 8 символов"
+        value={password}
+        onChange={(e) => setPassword(e.target.value)}
+        aria-label={`Пароль для ${courier.full_name}`}
+        autoFocus
+      />
+      <button type="submit" className="primary" disabled={mutation.isPending || password.length < 8}>
+        Сохранить
+      </button>
+      <button type="button" onClick={() => setOpen(false)}>
+        Отмена
+      </button>
+      {mutation.isError && <small className="bad">{mutation.error.message}</small>}
+      <small className="muted">Логин: {courier.phone}. Передайте пароль курьеру лично.</small>
+    </form>
   )
 }

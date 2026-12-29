@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
-	"github.com/yerzat45/delivery/backend/internal/db"
 	"github.com/yerzat45/delivery/backend/internal/geocode"
 	"github.com/yerzat45/delivery/backend/internal/orders"
 )
@@ -57,28 +55,18 @@ func (fakeGeocoder) Geocode(_ context.Context, q string) ([]geocode.Result, erro
 // TestOrdersAPI работает с настоящей БД: задайте TEST_DATABASE_URL, например
 // postgres://tms:tms@localhost:5433/tms?sslmode=disable
 func TestOrdersAPI(t *testing.T) {
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("TEST_DATABASE_URL не задан")
-	}
+	env := newTestEnv(t)
+	pool := env.pool
 	ctx := context.Background()
-	pool, err := db.Connect(ctx, url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 
-	h := NewRouter(pool, Deps{Geocoder: fakeGeocoder{}})
+	h := env.router(Deps{Geocoder: fakeGeocoder{}})
 	do := func(method, path string, body any) *httptest.ResponseRecorder {
 		var buf bytes.Buffer
 		if body != nil {
 			_ = json.NewEncoder(&buf).Encode(body)
 		}
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(method, path, &buf))
+		h.ServeHTTP(rec, env.req(method, path, &buf))
 		return rec
 	}
 

@@ -23,9 +23,11 @@ type Courier struct {
 	Phone    string `json:"phone"`
 	IsActive bool   `json:"is_active"`
 	// ActiveOrders — сколько незакрытых заявок сейчас на курьере.
-	ActiveOrders int       `json:"active_orders"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	ActiveOrders int `json:"active_orders"`
+	// HasAccount — курьеру задан пароль для входа в мобильную часть.
+	HasAccount bool      `json:"has_account"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 type Store struct {
@@ -39,12 +41,13 @@ func NewStore(pool *pgxpool.Pool) *Store {
 const selectCourier = `SELECT c.id, c.full_name, c.phone, c.is_active,
 	(SELECT count(*) FROM orders o WHERE o.courier_id = c.id
 		AND o.status IN ('assigned', 'picked_up', 'in_transit')),
+	EXISTS (SELECT 1 FROM users u WHERE u.courier_id = c.id AND u.is_active),
 	c.created_at, c.updated_at
 	FROM couriers c`
 
 func scan(row pgx.Row) (Courier, error) {
 	var c Courier
-	err := row.Scan(&c.ID, &c.FullName, &c.Phone, &c.IsActive, &c.ActiveOrders, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(&c.ID, &c.FullName, &c.Phone, &c.IsActive, &c.ActiveOrders, &c.HasAccount, &c.CreatedAt, &c.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Courier{}, ErrNotFound
 	}
@@ -138,6 +141,17 @@ func (s *Store) Update(ctx context.Context, id int64, u Update) (Courier, error)
 	}
 	if err != nil {
 		return Courier{}, err
+	}
+	// Логин курьера — его телефон: меняем вместе с телефоном.
+	if u.Phone != nil {
+		_, err = tx.Exec(ctx, `UPDATE users SET login = $2, updated_at = now() WHERE courier_id = $1`, id, *u.Phone)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return Courier{}, ErrPhoneTaken
+		}
+		if err != nil {
+			return Courier{}, err
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Courier{}, err

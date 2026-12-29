@@ -1,0 +1,9 @@
+.git
+**/node_modules
+frontend/dist
+**/*.tsbuildinfo
+backend/bin
+**/.env
+**/.env.*
+.idea
+.vscode

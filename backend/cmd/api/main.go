@@ -3,14 +3,20 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/yerzat45/delivery/backend/internal/auth"
 	"github.com/yerzat45/delivery/backend/internal/config"
 	"github.com/yerzat45/delivery/backend/internal/db"
 	"github.com/yerzat45/delivery/backend/internal/geocode"
@@ -19,6 +25,10 @@ import (
 )
 
 func main() {
+	// "api healthcheck" — проверка для Docker HEALTHCHECK: в образе нет curl.
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck())
+	}
 	if err := run(); err != nil {
 		slog.Error("api stopped", "err", err)
 		os.Exit(1)
@@ -41,6 +51,11 @@ func run() error {
 	defer pool.Close()
 
 	if err := db.Migrate(ctx, pool); err != nil {
+		return err
+	}
+
+	authSvc, err := newAuth(ctx, pool, cfg)
+	if err != nil {
 		return err
 	}
 
@@ -82,9 +97,12 @@ func run() error {
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewRouter(pool, httpapi.Deps{
-			Geocoder: geocoder,
-			Map:      httpapi.MapConfig{MapGLKey: cfg.DGISMapGLKey, City: cfg.GeocoderCity, Center: cfg.MapCenter},
-			Notifier: &notify.Notifier{PublicURL: cfg.PublicURL},
+			Auth:       authSvc,
+			TrustProxy: cfg.TrustProxy,
+			StaticDir:  cfg.StaticDir,
+			Geocoder:   geocoder,
+			Map:        httpapi.MapConfig{MapGLKey: cfg.DGISMapGLKey, City: cfg.GeocoderCity, Center: cfg.MapCenter},
+			Notifier:   &notify.Notifier{PublicURL: cfg.PublicURL},
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -107,4 +125,53 @@ func run() error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return srv.Shutdown(shutdownCtx)
+}
+
+// newAuth готовит вход: ключ подписи JWT и первого диспетчера из ADMIN_LOGIN / ADMIN_PASSWORD.
+func newAuth(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) (*auth.Service, error) {
+	secret := []byte(cfg.JWTSecret)
+	if len(secret) == 0 {
+		// Для локальной разработки: случайный ключ, токены сбрасываются при перезапуске.
+		secret = make([]byte, 32)
+		if _, err := rand.Read(secret); err != nil {
+			return nil, err
+		}
+		slog.Warn("JWT_SECRET is not set: using a random key, all sessions end on restart")
+	}
+	svc, err := auth.NewService(pool, secret, cfg.JWTTTL)
+	if err != nil {
+		return nil, fmt.Errorf("JWT_SECRET: %w", err)
+	}
+	if cfg.AdminLogin != "" {
+		created, err := svc.EnsureDispatcher(ctx, cfg.AdminLogin, cfg.AdminPassword, "Администратор")
+		if err != nil {
+			return nil, fmt.Errorf("ADMIN_LOGIN/ADMIN_PASSWORD: %w", err)
+		}
+		if created {
+			slog.Info("dispatcher account created", "login", auth.NormalizeLogin(cfg.AdminLogin))
+		}
+	}
+	return svc, nil
+}
+
+func healthcheck() int {
+	addr := os.Getenv("HTTP_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	if strings.HasPrefix(addr, ":") {
+		addr = "127.0.0.1" + addr
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	resp, err := client.Get("http://" + addr + "/health")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		fmt.Fprintln(os.Stderr, "health:", resp.Status)
+		return 1
+	}
+	return 0
 }

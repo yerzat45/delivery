@@ -27,6 +27,13 @@ body {
   gap: 1rem;
 }
 
+.header-user {
+  margin-left: auto;
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
 .header a {
   color: #57606a;
   text-decoration: none;
@@ -744,4 +751,54 @@ a.btn {
 
 .notification-text {
   color: #57606a;
+}
+
+/* Вход */
+
+.login {
+  max-width: 400px;
+  margin: 2rem auto;
+}
+
+.login h1 {
+  margin-top: 0;
+  font-size: 1.4rem;
+}
+
+.password-cell {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+button.link {
+  color: #1f6feb;
+}
+
+.password-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  max-width: 420px;
+}
+
+.password-form input {
+  flex: 1;
+  min-width: 180px;
+}
+
+.password-form small {
+  flex-basis: 100%;
+}
+
+@media (max-width: 560px) {
+  .header {
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .header-user .muted {
+    display: none;
+  }
 }

@@ -1,3 +1,5 @@
+import { getSession, setSession, type User } from './auth'
+
 export type Health = { status: string; db: string }
 
 export async function fetchHealth(): Promise<Health> {
@@ -22,15 +24,38 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
-    ...init,
-    headers: init?.body ? { 'Content-Type': 'application/json' } : undefined,
-  })
-  const body = await res.json().catch(() => null)
+  const headers: Record<string, string> = {}
+  if (init?.body) headers['Content-Type'] = 'application/json'
+  const session = getSession()
+  if (session) headers['Authorization'] = `Bearer ${session.token}`
+
+  const res = await fetch(path, { ...init, headers })
+  const body = res.status === 204 ? null : await res.json().catch(() => null)
   if (!res.ok) {
+    // Токен истёк или отозван (например, курьера отключили) — выходим, страницы покажут вход.
+    if (res.status === 401 && session) setSession(null)
     throw new ApiError(res.status, body?.error ?? `HTTP ${res.status}`, body?.fields)
   }
   return body as T
+}
+
+export type LoginResponse = { token: string; expires_at: string; user: User }
+
+export async function login(loginName: string, password: string): Promise<User> {
+  const r = await request<LoginResponse>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ login: loginName, password }),
+  })
+  setSession({ token: r.token, expiresAt: r.expires_at, user: r.user })
+  return r.user
+}
+
+export function logout() {
+  setSession(null)
+}
+
+export function setCourierPassword(id: number, password: string): Promise<void> {
+  return request<void>(`/api/couriers/${id}/password`, { method: 'PUT', body: JSON.stringify({ password }) })
 }
 
 export type OrderStatus =
@@ -141,6 +166,7 @@ export type Courier = {
   phone: string
   is_active: boolean
   active_orders: number
+  has_account: boolean
   created_at: string
   updated_at: string
 }
@@ -168,23 +194,19 @@ export function fetchConfig(): Promise<AppConfig> {
   return request<AppConfig>('/api/config')
 }
 
-// Мобильная часть курьера. До этапа 6 курьер передаётся в пути, потом — из JWT.
+// Мобильная часть курьера: курьер определяется по токену.
 
-export function fetchCourier(courierId: number): Promise<Courier> {
-  return request<Courier>(`/api/courier/${courierId}`)
+export function fetchCourierMe(): Promise<Courier> {
+  return request<Courier>('/api/courier')
 }
 
-export async function fetchCourierOrders(courierId: number, closed = false): Promise<Order[]> {
-  const body = await request<{ items: Order[] }>(`/api/courier/${courierId}/orders${closed ? '?closed=true' : ''}`)
+export async function fetchCourierOrders(closed = false): Promise<Order[]> {
+  const body = await request<{ items: Order[] }>(`/api/courier/orders${closed ? '?closed=true' : ''}`)
   return body.items
 }
 
-export function courierChangeStatus(
-  courierId: number,
-  orderId: number,
-  change: { status: OrderStatus; comment?: string },
-): Promise<Order> {
-  return request<Order>(`/api/courier/${courierId}/orders/${orderId}/status`, {
+export function courierChangeStatus(orderId: number, change: { status: OrderStatus; comment?: string }): Promise<Order> {
+  return request<Order>(`/api/courier/orders/${orderId}/status`, {
     method: 'POST',
     body: JSON.stringify(change),
   })

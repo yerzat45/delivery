@@ -7,13 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/yerzat45/delivery/backend/internal/couriers"
-	"github.com/yerzat45/delivery/backend/internal/db"
 	"github.com/yerzat45/delivery/backend/internal/notify"
 	"github.com/yerzat45/delivery/backend/internal/orders"
 )
@@ -34,21 +32,11 @@ func (s *fakeSender) Send(_ context.Context, phone, text, _ string) (string, err
 // TestNotificationsAndTracking: уведомления пишутся при смене статуса, воркер отправляет WhatsApp,
 // страница отслеживания отдаёт только публичные данные. Нужна БД: TEST_DATABASE_URL.
 func TestNotificationsAndTracking(t *testing.T) {
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("TEST_DATABASE_URL не задан")
-	}
+	env := newTestEnv(t)
+	pool := env.pool
 	ctx := context.Background()
-	pool, err := db.Connect(ctx, url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		t.Fatal(err)
-	}
 	// Чужие уведомления из очереди в тесте не трогаем: работаем только со своей заявкой.
-	h := NewRouter(pool, Deps{Geocoder: fakeGeocoder{}, Notifier: &notify.Notifier{PublicURL: "https://tms.test"}})
+	h := env.router(Deps{Geocoder: fakeGeocoder{}, Notifier: &notify.Notifier{PublicURL: "https://tms.test"}})
 	do := func(method, path string, body any, out any) int {
 		t.Helper()
 		var buf bytes.Buffer
@@ -56,7 +44,7 @@ func TestNotificationsAndTracking(t *testing.T) {
 			_ = json.NewEncoder(&buf).Encode(body)
 		}
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(method, path, &buf))
+		h.ServeHTTP(rec, env.req(method, path, &buf))
 		if out != nil {
 			_ = json.Unmarshal(rec.Body.Bytes(), out)
 		}

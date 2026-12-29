@@ -42,10 +42,33 @@ curl http://localhost:8080/health
 
 Если база недоступна, `/health` возвращает `503` и `{"db":"unavailable","status":"degraded"}`.
 
+## Вход и роли
+
+Две роли: **диспетчер** (раздел `/dispatcher`) и **курьер** (`/courier`). Вход — на `/login`,
+API выдаёт JWT (HS256, срок `JWT_TTL`), frontend хранит его в `localStorage` и шлёт в `Authorization: Bearer`.
+
+- Первый диспетчер создаётся при запуске из `ADMIN_LOGIN` и `ADMIN_PASSWORD`, если такого логина ещё нет:
+
+  ```sh
+  cd backend
+  ADMIN_LOGIN=admin ADMIN_PASSWORD='пароль-от-8-символов' go run ./cmd/api
+  ```
+
+- Курьеру пароль задаёт диспетчер в разделе «Курьеры» (колонка «Вход с телефона»). Логин курьера — его телефон
+  в любом виде (`8 700 123 45 67`, `+7 (700) 123-45-67`).
+- Каждый запрос заново проверяет пользователя в базе: отключённый курьер теряет доступ сразу, а не по истечении токена.
+- После 5 неудачных попыток для пары «адрес + логин» (или 30 с одного адреса) вход закрывается на 15 минут (`429`).
+- Без `JWT_SECRET` ключ генерируется при каждом запуске: удобно для разработки, но после перезапуска все выходят.
+
 ## API
+
+Доступ: без входа — только `/health`, `POST /api/auth/login` и `/api/track/{код}`; `/api/courier/...` — роль курьера;
+остальное — роль диспетчера. Без токена — `401`, с чужой ролью — `403`.
 
 | Метод | Путь | Что делает |
 |---|---|---|
+| `POST` | `/api/auth/login` | вход: `{"login", "password"}` → `{"token", "expires_at", "user"}` |
+| `GET` | `/api/auth/me` | текущий пользователь |
 | `GET` | `/api/orders?status=&active=true&courier_id=&limit=` | список заявок, новые первыми (`active=true` — только незакрытые; `limit` 1–500, по умолчанию 100) |
 | `POST` | `/api/orders` | создать заявку; оба адреса проверяются Геокодером 2GIS |
 | `GET` | `/api/orders/{id}` | одна заявка (с `courier_name` и `next_statuses` — допустимыми переходами) |
@@ -55,12 +78,13 @@ curl http://localhost:8080/health
 | `GET` | `/api/couriers?active=true` | курьеры (с числом заявок в работе) |
 | `POST` | `/api/couriers` | добавить курьера: `{"full_name", "phone"}` |
 | `PATCH` | `/api/couriers/{id}` | изменить курьера: `full_name`, `phone`, `is_active` |
+| `PUT` | `/api/couriers/{id}/password` | задать курьеру пароль для входа: `{"password"}` (от 8 символов) |
 | `GET` | `/api/config` | ключ 2GIS MapGL и центр карты для frontend |
 | `GET` | `/api/orders/{id}/notifications` | журнал уведомлений получателю (сайт и WhatsApp, со статусом отправки) |
 | `GET` | `/api/track/{код}` | публично: статус доставки для получателя (без телефонов и данных отправителя) |
-| `GET` | `/api/courier/{courierId}` | курьер (мобильная часть) |
-| `GET` | `/api/courier/{courierId}/orders?closed=true` | заявки курьера: незакрытые или 30 последних закрытых |
-| `POST` | `/api/courier/{courierId}/orders/{id}/status` | курьер меняет статус своей заявки: `{"status", "comment"}` |
+| `GET` | `/api/courier` | вошедший курьер (мобильная часть) |
+| `GET` | `/api/courier/orders?closed=true` | его заявки: незакрытые или 30 последних закрытых |
+| `POST` | `/api/courier/orders/{id}/status` | курьер меняет статус своей заявки: `{"status", "comment"}` |
 | `GET` | `/api/geocode?q=` | проверить адрес в 2GIS (до 5 вариантов) |
 
 Тело `POST /api/orders`: `sender_name`, `sender_phone`, `pickup_address`, `recipient_name`,
@@ -79,7 +103,7 @@ curl http://localhost:8080/health
 
 Сам курьер (маршруты `/api/courier/...`) может только: `assigned → picked_up`, `picked_up → in_transit | failed`,
 `in_transit → delivered | failed`; для `failed` нужна причина в `comment`. Чужая заявка для курьера — `404`.
-До этапа 6 курьер определяется по `courierId` в пути, потом — по JWT.
+Курьер определяется по токену.
 
 Недопустимый переход и изменение закрытой заявки (`delivered`, `failed`, `cancelled`) — `409`.
 Отключить курьера с незакрытыми заявками нельзя (`409`), назначить отключённого — тоже (`422`).
@@ -114,7 +138,7 @@ Service worker регистрируется только в сборке (`npm r
 Он хранит оболочку приложения и файлы сборки для запуска без сети; запросы `/api` не кэшируются.
 Установка на телефон требует HTTPS (кроме `localhost`). После изменения `sw.js` поднимите версию `CACHE` в нём.
 
-Пока нет входа (этап 6), курьер выбирает себя из списка, выбор хранится в браузере телефона.
+Курьер входит по своему телефону и паролю от диспетчера; вход сохраняется в браузере телефона до выхода или конца срока токена.
 
 ## Настройки
 
@@ -134,6 +158,17 @@ Service worker регистрируется только в сборке (`npm r
 | `CHATAPP_MESSENGER` | `grWhatsApp` (тип мессенджера в ChatApp: `grWhatsApp`, `caWhatsApp` или `WhatsApp`) |
 | `CHATAPP_URL` | `https://api.chatapp.online` |
 | `MAP_CENTER` | — (центр карты `долгота,широта`; если не задан, ищется центр `GEOCODER_CITY`) |
+| `JWT_SECRET` | — (ключ подписи токенов, от 32 символов; без него — случайный при каждом запуске) |
+| `JWT_TTL` | `12h` (срок входа) |
+| `ADMIN_LOGIN`, `ADMIN_PASSWORD` | — (первый диспетчер, создаётся при запуске, если логина ещё нет) |
+| `TRUST_PROXY` | `false` (брать адрес клиента из `X-Forwarded-For`; включайте только за своим прокси) |
+| `STATIC_DIR` | — (папка собранного frontend; если задана, API сам отдаёт SPA) |
+
+## Деплой
+
+Docker-образ (`Dockerfile` в корне: сборка frontend и API, один бинарник отдаёт и API, и SPA) и набор для сервера
+в `deploy/` (PostgreSQL, приложение, Caddy с HTTPS). Порядок — в [docs/DEPLOY.md](docs/DEPLOY.md).
+CI (`.github/workflows/ci.yml`): gofmt, vet, тесты с PostgreSQL, сборка frontend и образа.
 
 ## Остановка
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -31,12 +32,27 @@ type Config struct {
 	ChatAppLicenseID string // CHATAPP_LICENSE_ID
 	ChatAppMessenger string // CHATAPP_MESSENGER — grWhatsApp (по умолчанию), caWhatsApp или WhatsApp
 	ChatAppURL       string // CHATAPP_URL — адрес API (для тестов и прокси)
+
+	// Вход.
+	JWTSecret     string        // JWT_SECRET — ключ подписи токенов, не короче 32 символов
+	JWTTTL        time.Duration // JWT_TTL — срок жизни токена, по умолчанию 12h
+	AdminLogin    string        // ADMIN_LOGIN — первый диспетчер (создаётся, если такого логина нет)
+	AdminPassword string        // ADMIN_PASSWORD
+
+	TrustProxy bool   // TRUST_PROXY=true — API за своим обратным прокси, верить X-Forwarded-For
+	StaticDir  string // STATIC_DIR — каталог собранного frontend, чтобы API раздавал и его
 }
 
 func Load() (Config, error) {
 	center, err := parseCenter(os.Getenv("MAP_CENTER"))
 	if err != nil {
 		return Config{}, err
+	}
+	ttl := 12 * time.Hour
+	if v := os.Getenv("JWT_TTL"); v != "" {
+		if ttl, err = time.ParseDuration(v); err != nil || ttl < time.Minute {
+			return Config{}, fmt.Errorf("JWT_TTL: want duration like 12h, got %q", v)
+		}
 	}
 	return Config{
 		HTTPAddr:        getenv("HTTP_ADDR", ":8080"),
@@ -54,6 +70,13 @@ func Load() (Config, error) {
 		ChatAppLicenseID: os.Getenv("CHATAPP_LICENSE_ID"),
 		ChatAppMessenger: getenv("CHATAPP_MESSENGER", "grWhatsApp"),
 		ChatAppURL:       getenv("CHATAPP_URL", "https://api.chatapp.online"),
+
+		JWTSecret:     os.Getenv("JWT_SECRET"),
+		JWTTTL:        ttl,
+		AdminLogin:    os.Getenv("ADMIN_LOGIN"),
+		AdminPassword: os.Getenv("ADMIN_PASSWORD"),
+		TrustProxy:    os.Getenv("TRUST_PROXY") == "true",
+		StaticDir:     os.Getenv("STATIC_DIR"),
 	}, nil
 }
 

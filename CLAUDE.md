@@ -5,7 +5,7 @@ TMS — сервис адресной доставки по городу: от �
 
 ## Стек
 
-- **Backend**: Go, роутер chi, PostgreSQL через pgx (pgxpool), миграции goose, вход по JWT (этап 6).
+- **Backend**: Go, роутер chi, PostgreSQL через pgx (pgxpool), миграции goose, вход по JWT (golang-jwt, bcrypt).
 - **Frontend**: Vite + React + TypeScript, React Router, TanStack Query.
 - **Карты**: 2GIS MapGL и Геокодер (этап 3).
 - **Уведомления**: в сервисе и в WhatsApp через ChatApp (этап 5).
@@ -21,16 +21,22 @@ backend/
   internal/geocode/   клиент Геокодера 2GIS
   internal/orders/    заявки: хранилище (pgx) и допустимые переходы статусов
   internal/couriers/  курьеры (pgx)
+  internal/auth/      пользователи и роли, пароли (bcrypt), JWT, middleware, ограничение попыток входа
   internal/notify/    уведомления получателю: тексты, очередь, воркер, клиент ChatApp (WhatsApp)
-  internal/httpapi/   роутер chi и обработчики
+  internal/httpapi/   роутер chi и обработчики, отдача SPA (static.go); testenv_test.go — общий тестовый env с токеном
   migrations/         SQL-миграции goose (встраиваются в бинарник через embed)
 frontend/
-  src/router.tsx      маршруты: /, /dispatcher, /dispatcher/couriers, /courier, /track/:code
+  src/router.tsx      маршруты: /, /login, /dispatcher, /dispatcher/couriers, /courier, /track/:code
+  src/auth.ts         сессия (JWT в localStorage), RequireRole.tsx — защита разделов по роли
   src/pages/          страницы разделов (dispatcher/ — карта MapGL, форма, панель заявки, курьеры;
                       CourierPage + courier/ — мобильная часть курьера)
   src/api.ts          запросы к API
   public/             манифест PWA, sw.js (service worker), иконки
 docs/TZ.md            техническое задание и этапы
+docs/DEPLOY.md        деплой на сервер
+Dockerfile            образ: frontend + API в одном бинарнике (distroless)
+deploy/               docker-compose для сервера (postgres, app, Caddy с HTTPS), .env.example
+.github/workflows/    CI: gofmt, vet, тесты с PostgreSQL, сборка frontend и образа
 docker-compose.yml    PostgreSQL для локальной разработки
 ```
 
@@ -49,6 +55,8 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 Карта: `DGIS_MAPGL_KEY` (отдаётся в браузер через `/api/config`), `MAP_CENTER` (`долгота,широта`).
 Уведомления: `PUBLIC_URL` (ссылка `/track/:код`), `CHATAPP_EMAIL`, `CHATAPP_PASSWORD`, `CHATAPP_APP_ID`,
 `CHATAPP_LICENSE_ID`, `CHATAPP_MESSENGER`; без ChatApp WhatsApp-уведомления помечаются `skipped`.
+Вход: `JWT_SECRET` (от 32 символов; без него случайный при запуске), `JWT_TTL` (12h), `ADMIN_LOGIN`/`ADMIN_PASSWORD`
+(первый диспетчер, создаётся при запуске), `TRUST_PROXY`, `STATIC_DIR` (папка собранного frontend).
 Порт Postgres в compose меняется через `POSTGRES_PORT`; тогда поменяйте и `DATABASE_URL`.
 
 Vite проксирует `/api` и `/health` на `http://localhost:8080` (переопределяется `VITE_API_PROXY`).
@@ -68,7 +76,12 @@ cd frontend && npm run build          # tsc + vite build
 - Каждая смена статуса пишется в `order_status_history`; статус меняется только через
   `orders.Store.ChangeStatus`, допустимые переходы — в `transitions` (`backend/internal/orders`).
   Курьеру доступны только `courierTransitions` (через `StatusChange.AsCourier`).
-- API курьера — `/api/courier/{courierId}/...`; на этапе 6 `courierId` заменит курьер из JWT.
+- Роли: `dispatcher` и `courier` (таблица `users`, у курьера `courier_id`). В роутере три группы: публичная
+  (`/health`, `POST /api/auth/login`, `/api/track/{код}`), диспетчер, курьер (`/api/courier/...`, курьер — из токена
+  `auth.FromContext`, не из пути). Новый маршрут кладите в группу нужной роли; `Deps.Auth` обязателен.
+- Токен проверяется по базе на каждый запрос (отключённый курьер теряет доступ сразу). Логин курьера — его телефон,
+  `couriers.Update` держит `users.login` в синхроне.
+- Тесты API с БД получают роутер и токен диспетчера через `newTestEnv` (`testenv_test.go`).
 - Уведомления пишутся хуком `orders.Store.OnStatus` (`notify.Notifier.Enqueue`) в транзакции смены статуса;
   WhatsApp отправляет `notify.Worker`, по одному сообщению на транзакцию. `/api/track/{код}` публичный —
   не отдавайте в нём телефоны и данные отправителя.

@@ -3,32 +3,30 @@ package httpapi
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/go-chi/chi/v5"
-
+	"github.com/yerzat45/delivery/backend/internal/auth"
 	"github.com/yerzat45/delivery/backend/internal/couriers"
 	"github.com/yerzat45/delivery/backend/internal/orders"
 )
 
-// courierAppAPI — API мобильной части курьера: /api/courier/{courierId}/...
-// До этапа 6 курьер определяется по id в пути; потом его заменит курьер из JWT.
+// courierAppAPI — API мобильной части курьера: /api/courier/...
+// Курьер берётся из токена (роль courier), чужие заявки ему не видны.
 type courierAppAPI struct {
 	orders    *orders.Store
 	couriers  *couriers.Store
 	ordersAPI *ordersAPI
 }
 
-// courier находит курьера из пути; при ошибке отвечает сам.
+// courier — курьер вошедшего пользователя; при ошибке отвечает сам.
 func (a *courierAppAPI) courier(w http.ResponseWriter, r *http.Request) (couriers.Courier, bool) {
-	id, err := strconv.ParseInt(chi.URLParam(r, "courierId"), 10, 64)
-	if err != nil || id <= 0 {
-		writeError(w, http.StatusNotFound, "Курьер не найден", nil)
+	u, ok := auth.FromContext(r.Context())
+	if !ok || u.CourierID == nil {
+		authError(w, http.StatusForbidden)
 		return couriers.Courier{}, false
 	}
-	c, err := a.couriers.Get(r.Context(), id)
+	c, err := a.couriers.Get(r.Context(), *u.CourierID)
 	if err != nil {
 		(&couriersAPI{}).storeFailed(w, "get courier", err)
 		return couriers.Courier{}, false
@@ -48,7 +46,7 @@ func (a *courierAppAPI) me(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// list — GET /api/courier/{courierId}/orders: незакрытые заявки курьера,
+// list — GET /api/courier/orders: незакрытые заявки курьера,
 // с ?closed=true — последние 30 закрытых.
 func (a *courierAppAPI) list(w http.ResponseWriter, r *http.Request) {
 	c, ok := a.courier(w, r)
@@ -70,7 +68,7 @@ func (a *courierAppAPI) list(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": list})
 }
 
-// changeStatus — POST /api/courier/{courierId}/orders/{id}/status: {"status", "comment"}.
+// changeStatus — POST /api/courier/orders/{id}/status: {"status", "comment"}.
 func (a *courierAppAPI) changeStatus(w http.ResponseWriter, r *http.Request) {
 	c, ok := a.courier(w, r)
 	if !ok {
