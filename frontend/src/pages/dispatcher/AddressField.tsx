@@ -42,7 +42,13 @@ export function AddressField({ name, label, value, error, onChange }: Props) {
             onChange(e.target.value)
             setCheck({ state: 'idle' })
           }}
-          onBlur={runCheck}
+          onBlur={(e) => {
+            // Фокус ушёл на кнопку отправки: адрес проверит сервер при сохранении.
+            // Иначе появившаяся подсказка сдвинет кнопку и клик по ней потеряется.
+            const next = e.relatedTarget
+            if (next instanceof HTMLButtonElement && next.type === 'submit') return
+            runCheck()
+          }}
           placeholder="Улица, дом"
           aria-invalid={Boolean(error)}
         />

@@ -68,11 +68,13 @@ export type Order = {
   delivery_lon: number | null
   comment: string
   courier_id: number | null
+  courier_name: string | null
   created_at: string
   updated_at: string
+  next_statuses: OrderStatus[]
 }
 
-export type NewOrder = {
+export type OrderFields = {
   sender_name: string
   sender_phone: string
   pickup_address: string
@@ -82,19 +84,86 @@ export type NewOrder = {
   comment: string
 }
 
-export type GeocodeResult = { address: string; lat: number; lon: number }
+export type OrdersFilter = { status?: OrderStatus; active?: boolean; courierId?: number }
 
-export async function fetchOrders(status?: OrderStatus): Promise<Order[]> {
-  const qs = status ? `?status=${status}` : ''
-  const body = await request<{ items: Order[] }>(`/api/orders${qs}`)
+export async function fetchOrders(filter: OrdersFilter = {}): Promise<Order[]> {
+  const qs = new URLSearchParams({ limit: '500' })
+  if (filter.status) qs.set('status', filter.status)
+  if (filter.active) qs.set('active', 'true')
+  if (filter.courierId) qs.set('courier_id', String(filter.courierId))
+  const body = await request<{ items: Order[] }>(`/api/orders?${qs}`)
   return body.items
 }
 
-export function createOrder(order: NewOrder): Promise<Order> {
+export function getOrder(id: number): Promise<Order> {
+  return request<Order>(`/api/orders/${id}`)
+}
+
+export function createOrder(order: OrderFields): Promise<Order> {
   return request<Order>('/api/orders', { method: 'POST', body: JSON.stringify(order) })
 }
+
+export function updateOrder(id: number, order: OrderFields): Promise<Order> {
+  return request<Order>(`/api/orders/${id}`, { method: 'PUT', body: JSON.stringify(order) })
+}
+
+export type StatusChange = { status: OrderStatus; courier_id?: number; comment?: string }
+
+export function changeStatus(id: number, change: StatusChange): Promise<Order> {
+  return request<Order>(`/api/orders/${id}/status`, { method: 'POST', body: JSON.stringify(change) })
+}
+
+export type HistoryEntry = {
+  id: number
+  from_status: OrderStatus | null
+  to_status: OrderStatus
+  courier_id: number | null
+  courier_name: string | null
+  comment: string
+  created_at: string
+}
+
+export async function fetchHistory(id: number): Promise<HistoryEntry[]> {
+  const body = await request<{ items: HistoryEntry[] }>(`/api/orders/${id}/history`)
+  return body.items
+}
+
+export type GeocodeResult = { address: string; lat: number; lon: number }
 
 export async function geocode(q: string): Promise<GeocodeResult[]> {
   const body = await request<{ items: GeocodeResult[] }>(`/api/geocode?q=${encodeURIComponent(q)}`)
   return body.items
+}
+
+export type Courier = {
+  id: number
+  full_name: string
+  phone: string
+  is_active: boolean
+  active_orders: number
+  created_at: string
+  updated_at: string
+}
+
+export async function fetchCouriers(activeOnly = false): Promise<Courier[]> {
+  const body = await request<{ items: Courier[] }>(`/api/couriers${activeOnly ? '?active=true' : ''}`)
+  return body.items
+}
+
+export function createCourier(c: { full_name: string; phone: string }): Promise<Courier> {
+  return request<Courier>('/api/couriers', { method: 'POST', body: JSON.stringify(c) })
+}
+
+export function updateCourier(
+  id: number,
+  c: Partial<Pick<Courier, 'full_name' | 'phone' | 'is_active'>>,
+): Promise<Courier> {
+  return request<Courier>(`/api/couriers/${id}`, { method: 'PATCH', body: JSON.stringify(c) })
+}
+
+/** Публичные настройки: ключ 2GIS MapGL и центр карты [долгота, широта]. */
+export type AppConfig = { mapgl_key: string; city: string; map_center: [number, number] | null }
+
+export function fetchConfig(): Promise<AppConfig> {
+  return request<AppConfig>('/api/config')
 }

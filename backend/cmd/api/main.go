@@ -25,7 +25,10 @@ func main() {
 }
 
 func run() error {
-	cfg := config.Load()
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -43,11 +46,17 @@ func run() error {
 	if cfg.DGISKey == "" {
 		slog.Warn("DGIS_API_KEY is not set: address check and order creation will return 503")
 	}
+	if cfg.DGISMapGLKey == "" {
+		slog.Warn("DGIS_MAPGL_KEY is not set: dispatcher map is disabled")
+	}
 	geocoder := geocode.NewClient(cfg.DGISGeocoderURL, cfg.DGISKey, cfg.GeocoderCity)
 
 	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(pool, geocoder),
+		Addr: cfg.HTTPAddr,
+		Handler: httpapi.NewRouter(pool, httpapi.Deps{
+			Geocoder: geocoder,
+			Map:      httpapi.MapConfig{MapGLKey: cfg.DGISMapGLKey, City: cfg.GeocoderCity, Center: cfg.MapCenter},
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

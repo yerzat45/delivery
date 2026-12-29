@@ -30,15 +30,50 @@ var Statuses = []string{
 }
 
 func ValidStatus(s string) bool {
-	for _, v := range Statuses {
-		if v == s {
+	_, ok := transitions[s]
+	return ok
+}
+
+// transitions — куда можно перевести заявку из каждого статуса.
+// assigned → assigned — переназначение на другого курьера;
+// assigned → created — снять курьера.
+var transitions = map[string][]string{
+	StatusCreated:   {StatusAssigned, StatusCancelled},
+	StatusAssigned:  {StatusAssigned, StatusPickedUp, StatusCreated, StatusCancelled},
+	StatusPickedUp:  {StatusInTransit, StatusFailed, StatusCancelled},
+	StatusInTransit: {StatusDelivered, StatusFailed},
+	StatusDelivered: {},
+	StatusFailed:    {},
+	StatusCancelled: {},
+}
+
+// NextStatuses возвращает статусы, в которые можно перевести заявку.
+func NextStatuses(from string) []string {
+	return append([]string{}, transitions[from]...)
+}
+
+func CanTransition(from, to string) bool {
+	for _, s := range transitions[from] {
+		if s == to {
 			return true
 		}
 	}
 	return false
 }
 
-var ErrNotFound = errors.New("order not found")
+// IsFinal — заявка закрыта, менять её нельзя.
+func IsFinal(status string) bool {
+	return len(transitions[status]) == 0
+}
+
+var (
+	ErrNotFound          = errors.New("order not found")
+	ErrFinal             = errors.New("order is closed")
+	ErrInvalidTransition = errors.New("invalid status transition")
+	ErrCourierRequired   = errors.New("courier is required")
+	ErrCourierNotFound   = errors.New("courier not found")
+	ErrCourierInactive   = errors.New("courier is inactive")
+)
 
 type Order struct {
 	ID           int64  `json:"id"`
@@ -57,14 +92,18 @@ type Order struct {
 	DeliveryLat     *float64 `json:"delivery_lat"`
 	DeliveryLon     *float64 `json:"delivery_lon"`
 
-	Comment   string    `json:"comment"`
-	CourierID *int64    `json:"courier_id"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Comment     string    `json:"comment"`
+	CourierID   *int64    `json:"courier_id"`
+	CourierName *string   `json:"courier_name"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+
+	// NextStatuses — допустимые следующие статусы (для интерфейса).
+	NextStatuses []string `json:"next_statuses"`
 }
 
-// NewOrder — данные новой заявки; координаты уже найдены геокодером.
-type NewOrder struct {
+// Fields — редактируемые поля заявки; координаты уже найдены геокодером.
+type Fields struct {
 	SenderName      string
 	SenderPhone     string
 	PickupAddress   string
@@ -78,6 +117,17 @@ type NewOrder struct {
 	Comment         string
 }
 
+// HistoryEntry — запись истории статусов.
+type HistoryEntry struct {
+	ID          int64     `json:"id"`
+	FromStatus  *string   `json:"from_status"`
+	ToStatus    string    `json:"to_status"`
+	CourierID   *int64    `json:"courier_id"`
+	CourierName *string   `json:"courier_name"`
+	Comment     string    `json:"comment"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
 type Store struct {
 	pool *pgxpool.Pool
 }
@@ -86,24 +136,38 @@ func NewStore(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
 }
 
-const columns = `id, tracking_code, status,
-	sender_name, sender_phone, pickup_address, pickup_lat, pickup_lon,
-	recipient_name, recipient_phone, delivery_address, delivery_lat, delivery_lon,
-	comment, courier_id, created_at, updated_at`
+const selectOrder = `SELECT o.id, o.tracking_code, o.status,
+	o.sender_name, o.sender_phone, o.pickup_address, o.pickup_lat, o.pickup_lon,
+	o.recipient_name, o.recipient_phone, o.delivery_address, o.delivery_lat, o.delivery_lon,
+	o.comment, o.courier_id, c.full_name, o.created_at, o.updated_at
+	FROM orders o LEFT JOIN couriers c ON c.id = o.courier_id`
 
 func scan(row pgx.Row) (Order, error) {
 	var o Order
 	err := row.Scan(&o.ID, &o.TrackingCode, &o.Status,
 		&o.SenderName, &o.SenderPhone, &o.PickupAddress, &o.PickupLat, &o.PickupLon,
 		&o.RecipientName, &o.RecipientPhone, &o.DeliveryAddress, &o.DeliveryLat, &o.DeliveryLon,
-		&o.Comment, &o.CourierID, &o.CreatedAt, &o.UpdatedAt)
+		&o.Comment, &o.CourierID, &o.CourierName, &o.CreatedAt, &o.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, ErrNotFound
+	}
+	o.NextStatuses = NextStatuses(o.Status)
 	return o, err
 }
 
+// querier — общее у пула и транзакции.
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func get(ctx context.Context, q querier, id int64) (Order, error) {
+	return scan(q.QueryRow(ctx, selectOrder+` WHERE o.id = $1`, id))
+}
+
 // Create сохраняет заявку со статусом created и пишет первую запись истории статусов.
-func (s *Store) Create(ctx context.Context, n NewOrder) (Order, error) {
+func (s *Store) Create(ctx context.Context, f Fields) (Order, error) {
 	for attempt := 0; ; attempt++ {
-		o, err := s.create(ctx, n, newTrackingCode())
+		o, err := s.create(ctx, f, newTrackingCode())
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "orders_tracking_code_key" && attempt < 5 {
 			continue // совпал код отслеживания — пробуем другой
@@ -112,43 +176,174 @@ func (s *Store) Create(ctx context.Context, n NewOrder) (Order, error) {
 	}
 }
 
-func (s *Store) create(ctx context.Context, n NewOrder, code string) (Order, error) {
+func (s *Store) create(ctx context.Context, f Fields, code string) (Order, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Order{}, err
 	}
 	defer tx.Rollback(ctx)
 
-	o, err := scan(tx.QueryRow(ctx, `
+	var id int64
+	err = tx.QueryRow(ctx, `
 		INSERT INTO orders (tracking_code, status,
 			sender_name, sender_phone, pickup_address, pickup_lat, pickup_lon,
 			recipient_name, recipient_phone, delivery_address, delivery_lat, delivery_lon,
 			comment)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-		RETURNING `+columns,
+		RETURNING id`,
 		code, StatusCreated,
-		n.SenderName, n.SenderPhone, n.PickupAddress, n.PickupLat, n.PickupLon,
-		n.RecipientName, n.RecipientPhone, n.DeliveryAddress, n.DeliveryLat, n.DeliveryLon,
-		n.Comment))
+		f.SenderName, f.SenderPhone, f.PickupAddress, f.PickupLat, f.PickupLon,
+		f.RecipientName, f.RecipientPhone, f.DeliveryAddress, f.DeliveryLat, f.DeliveryLon,
+		f.Comment).Scan(&id)
 	if err != nil {
 		return Order{}, fmt.Errorf("insert order: %w", err)
 	}
 
 	if _, err := tx.Exec(ctx,
 		`INSERT INTO order_status_history (order_id, from_status, to_status) VALUES ($1, NULL, $2)`,
-		o.ID, StatusCreated); err != nil {
+		id, StatusCreated); err != nil {
 		return Order{}, fmt.Errorf("insert status history: %w", err)
+	}
+	o, err := get(ctx, tx, id)
+	if err != nil {
+		return Order{}, err
 	}
 	return o, tx.Commit(ctx)
 }
 
-// List возвращает заявки, новые первыми. Пустой status — все статусы.
-func (s *Store) List(ctx context.Context, status string, limit int) ([]Order, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT `+columns+` FROM orders
-		WHERE $1 = '' OR status = $1
-		ORDER BY created_at DESC, id DESC
-		LIMIT $2`, status, limit)
+// Update меняет данные заявки. Закрытую заявку менять нельзя (ErrFinal).
+func (s *Store) Update(ctx context.Context, id int64, f Fields) (Order, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Order{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	status, err := lockStatus(ctx, tx, id)
+	if err != nil {
+		return Order{}, err
+	}
+	if IsFinal(status) {
+		return Order{}, ErrFinal
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE orders SET
+			sender_name = $2, sender_phone = $3, pickup_address = $4, pickup_lat = $5, pickup_lon = $6,
+			recipient_name = $7, recipient_phone = $8, delivery_address = $9, delivery_lat = $10, delivery_lon = $11,
+			comment = $12, updated_at = now()
+		WHERE id = $1`,
+		id, f.SenderName, f.SenderPhone, f.PickupAddress, f.PickupLat, f.PickupLon,
+		f.RecipientName, f.RecipientPhone, f.DeliveryAddress, f.DeliveryLat, f.DeliveryLon,
+		f.Comment); err != nil {
+		return Order{}, fmt.Errorf("update order: %w", err)
+	}
+	o, err := get(ctx, tx, id)
+	if err != nil {
+		return Order{}, err
+	}
+	return o, tx.Commit(ctx)
+}
+
+// StatusChange — смена статуса. CourierID обязателен для перехода в assigned.
+type StatusChange struct {
+	Status    string
+	CourierID *int64
+	Comment   string
+}
+
+// ChangeStatus переводит заявку в новый статус и пишет запись в историю.
+// Переход в assigned назначает курьера, assigned → created снимает его.
+func (s *Store) ChangeStatus(ctx context.Context, id int64, ch StatusChange) (Order, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Order{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	from, err := lockStatus(ctx, tx, id)
+	if err != nil {
+		return Order{}, err
+	}
+	if IsFinal(from) {
+		return Order{}, ErrFinal
+	}
+	if !CanTransition(from, ch.Status) {
+		return Order{}, ErrInvalidTransition
+	}
+
+	switch ch.Status {
+	case StatusAssigned:
+		if ch.CourierID == nil {
+			return Order{}, ErrCourierRequired
+		}
+		var active bool
+		err := tx.QueryRow(ctx, `SELECT is_active FROM couriers WHERE id = $1 FOR SHARE`, *ch.CourierID).Scan(&active)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return Order{}, ErrCourierNotFound
+		case err != nil:
+			return Order{}, err
+		case !active:
+			return Order{}, ErrCourierInactive
+		}
+		_, err = tx.Exec(ctx, `UPDATE orders SET status = $2, courier_id = $3, updated_at = now() WHERE id = $1`,
+			id, ch.Status, *ch.CourierID)
+		if err != nil {
+			return Order{}, err
+		}
+	case StatusCreated:
+		if _, err := tx.Exec(ctx, `UPDATE orders SET status = $2, courier_id = NULL, updated_at = now() WHERE id = $1`,
+			id, ch.Status); err != nil {
+			return Order{}, err
+		}
+	default:
+		if _, err := tx.Exec(ctx, `UPDATE orders SET status = $2, updated_at = now() WHERE id = $1`,
+			id, ch.Status); err != nil {
+			return Order{}, err
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO order_status_history (order_id, from_status, to_status, courier_id, comment)
+		SELECT id, $2, status, courier_id, $3 FROM orders WHERE id = $1`,
+		id, from, ch.Comment); err != nil {
+		return Order{}, fmt.Errorf("insert status history: %w", err)
+	}
+
+	o, err := get(ctx, tx, id)
+	if err != nil {
+		return Order{}, err
+	}
+	return o, tx.Commit(ctx)
+}
+
+func lockStatus(ctx context.Context, tx pgx.Tx, id int64) (string, error) {
+	var status string
+	err := tx.QueryRow(ctx, `SELECT status FROM orders WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return status, err
+}
+
+// ListFilter — фильтр списка заявок. Пустые поля не фильтруют.
+type ListFilter struct {
+	Status    string
+	CourierID int64
+	// Active — только незакрытые заявки (не delivered, failed, cancelled).
+	Active bool
+	Limit  int
+}
+
+// List возвращает заявки, новые первыми.
+func (s *Store) List(ctx context.Context, f ListFilter) ([]Order, error) {
+	rows, err := s.pool.Query(ctx, selectOrder+`
+		WHERE ($1 = '' OR o.status = $1)
+		  AND ($2 = 0 OR o.courier_id = $2)
+		  AND (NOT $3 OR o.status NOT IN ('delivered', 'failed', 'cancelled'))
+		ORDER BY o.created_at DESC, o.id DESC
+		LIMIT $4`, f.Status, f.CourierID, f.Active, f.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -166,11 +361,33 @@ func (s *Store) List(ctx context.Context, status string, limit int) ([]Order, er
 }
 
 func (s *Store) Get(ctx context.Context, id int64) (Order, error) {
-	o, err := scan(s.pool.QueryRow(ctx, `SELECT `+columns+` FROM orders WHERE id = $1`, id))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return Order{}, ErrNotFound
+	return get(ctx, s.pool, id)
+}
+
+// History возвращает историю статусов заявки, старые записи первыми.
+func (s *Store) History(ctx context.Context, id int64) ([]HistoryEntry, error) {
+	if _, err := s.Get(ctx, id); err != nil {
+		return nil, err
 	}
-	return o, err
+	rows, err := s.pool.Query(ctx, `
+		SELECT h.id, h.from_status, h.to_status, h.courier_id, c.full_name, h.comment, h.created_at
+		FROM order_status_history h LEFT JOIN couriers c ON c.id = h.courier_id
+		WHERE h.order_id = $1
+		ORDER BY h.created_at, h.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []HistoryEntry{}
+	for rows.Next() {
+		var h HistoryEntry
+		if err := rows.Scan(&h.ID, &h.FromStatus, &h.ToStatus, &h.CourierID, &h.CourierName, &h.Comment, &h.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
 }
 
 // Алфавит кода отслеживания: без похожих символов (0/O, 1/I/L).

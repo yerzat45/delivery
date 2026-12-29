@@ -19,12 +19,13 @@ backend/
   internal/config/    настройки из переменных окружения
   internal/db/        пул pgx и запуск миграций goose
   internal/geocode/   клиент Геокодера 2GIS
-  internal/orders/    хранилище заявок (pgx)
+  internal/orders/    заявки: хранилище (pgx) и допустимые переходы статусов
+  internal/couriers/  курьеры (pgx)
   internal/httpapi/   роутер chi и обработчики
   migrations/         SQL-миграции goose (встраиваются в бинарник через embed)
 frontend/
-  src/router.tsx      маршруты: /, /dispatcher, /courier, /track/:code
-  src/pages/          страницы разделов (dispatcher/ — форма и список заявок)
+  src/router.tsx      маршруты: /, /dispatcher, /dispatcher/couriers, /courier, /track/:code
+  src/pages/          страницы разделов (dispatcher/ — карта MapGL, форма, панель заявки, курьеры)
   src/api.ts          запросы к API
 docs/TZ.md            техническое задание и этапы
 docker-compose.yml    PostgreSQL для локальной разработки
@@ -42,6 +43,7 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 `DATABASE_URL` (по умолчанию `postgres://tms:tms@localhost:5433/tms?sslmode=disable`).
 Геокодер 2GIS: `DGIS_API_KEY` (без него `/api/geocode` и `POST /api/orders` отвечают 503),
 `GEOCODER_CITY` (город поиска), `DGIS_GEOCODER_URL` (переопределение адреса метода).
+Карта: `DGIS_MAPGL_KEY` (отдаётся в браузер через `/api/config`), `MAP_CENTER` (`долгота,широта`).
 Порт Postgres в compose меняется через `POSTGRES_PORT`; тогда поменяйте и `DATABASE_URL`.
 
 Vite проксирует `/api` и `/health` на `http://localhost:8080` (переопределяется `VITE_API_PROXY`).
@@ -58,7 +60,8 @@ cd frontend && npm run build          # tsc + vite build
 - Все маршруты API — под `/api/...`; `/health` есть и в корне, и как `/api/health`.
 - Статусы заявки в БД хранятся кодами: `created`, `assigned`, `picked_up`, `in_transit`,
   `delivered`, `failed`, `cancelled` (соответствие русским названиям — в docs/TZ.md).
-- Каждая смена статуса пишется в `order_status_history`.
+- Каждая смена статуса пишется в `order_status_history`; статус меняется только через
+  `orders.Store.ChangeStatus`, допустимые переходы — в `transitions` (`backend/internal/orders`).
 - Новая миграция — новый файл `backend/migrations/NNNNN_описание.sql` с секциями
   `-- +goose Up` / `-- +goose Down`. Уже применённые миграции не редактировать.
 - Тексты интерфейса — на русском.

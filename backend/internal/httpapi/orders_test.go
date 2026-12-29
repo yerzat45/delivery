@@ -33,7 +33,7 @@ func TestNormalizePhone(t *testing.T) {
 }
 
 func TestValidateCreate(t *testing.T) {
-	_, fields := validateCreate(createOrderRequest{SenderPhone: "123"})
+	_, fields := validateFields(orderRequest{SenderPhone: "123"})
 	for _, f := range []string{"sender_name", "sender_phone", "pickup_address", "recipient_name", "recipient_phone", "delivery_address"} {
 		if fields[f] == "" {
 			t.Errorf("expected error for %s", f)
@@ -71,7 +71,7 @@ func TestOrdersAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := NewRouter(pool, fakeGeocoder{})
+	h := NewRouter(pool, Deps{Geocoder: fakeGeocoder{}})
 	do := func(method, path string, body any) *httptest.ResponseRecorder {
 		var buf bytes.Buffer
 		if body != nil {
@@ -82,7 +82,7 @@ func TestOrdersAPI(t *testing.T) {
 		return rec
 	}
 
-	req := createOrderRequest{
+	req := orderRequest{
 		SenderName: "Магазин «Цветы»", SenderPhone: "8 700 111 22 33", PickupAddress: "улица Кенесары, 40",
 		RecipientName: "Айгерим", RecipientPhone: "+7 701 444 55 66", DeliveryAddress: "проспект Республики, 10",
 		Comment: "Позвонить за 10 минут",

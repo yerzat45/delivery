@@ -42,19 +42,38 @@ curl http://localhost:8080/health
 
 Если база недоступна, `/health` возвращает `503` и `{"db":"unavailable","status":"degraded"}`.
 
-## API заявок
+## API
 
 | Метод | Путь | Что делает |
 |---|---|---|
-| `GET` | `/api/orders?status=&limit=` | список заявок, новые первыми (`limit` 1–500, по умолчанию 100) |
+| `GET` | `/api/orders?status=&active=true&courier_id=&limit=` | список заявок, новые первыми (`active=true` — только незакрытые; `limit` 1–500, по умолчанию 100) |
 | `POST` | `/api/orders` | создать заявку; оба адреса проверяются Геокодером 2GIS |
-| `GET` | `/api/orders/{id}` | одна заявка |
+| `GET` | `/api/orders/{id}` | одна заявка (с `courier_name` и `next_statuses` — допустимыми переходами) |
+| `PUT` | `/api/orders/{id}` | изменить данные заявки (все поля, как при создании); изменённые адреса проверяются заново |
+| `POST` | `/api/orders/{id}/status` | сменить статус: `{"status", "courier_id"?, "comment"?}` |
+| `GET` | `/api/orders/{id}/history` | история статусов |
+| `GET` | `/api/couriers?active=true` | курьеры (с числом заявок в работе) |
+| `POST` | `/api/couriers` | добавить курьера: `{"full_name", "phone"}` |
+| `PATCH` | `/api/couriers/{id}` | изменить курьера: `full_name`, `phone`, `is_active` |
+| `GET` | `/api/config` | ключ 2GIS MapGL и центр карты для frontend |
 | `GET` | `/api/geocode?q=` | проверить адрес в 2GIS (до 5 вариантов) |
 
 Тело `POST /api/orders`: `sender_name`, `sender_phone`, `pickup_address`, `recipient_name`,
 `recipient_phone`, `delivery_address`, `comment` (необязательно). Телефоны приводятся к виду `+77001234567`
 (номер на `8` из 11 цифр считается `+7`). Ошибки — `{"error": "...", "fields": {"поле": "текст"}}`,
 код `422`, если поле не заполнено или адрес не найден.
+
+Переходы статусов:
+
+| Из | Куда |
+|---|---|
+| `created` | `assigned` (нужен `courier_id`), `cancelled` |
+| `assigned` | `assigned` (переназначить), `picked_up`, `created` (снять курьера), `cancelled` |
+| `picked_up` | `in_transit`, `failed`, `cancelled` |
+| `in_transit` | `delivered`, `failed` |
+
+Недопустимый переход и изменение закрытой заявки (`delivered`, `failed`, `cancelled`) — `409`.
+Отключить курьера с незакрытыми заявками нельзя (`409`), назначить отключённого — тоже (`422`).
 
 Тесты: `cd backend && go test ./...`; тест API с базой запускается, если задан
 `TEST_DATABASE_URL=postgres://tms:tms@localhost:5433/tms?sslmode=disable`.
@@ -63,7 +82,8 @@ curl http://localhost:8080/health
 
 | Адрес | Для кого |
 |---|---|
-| `/dispatcher` | диспетчер |
+| `/dispatcher` | диспетчер: карта, заявки, назначение курьеров |
+| `/dispatcher/couriers` | диспетчер: курьеры |
 | `/courier` | курьер (с телефона) |
 | `/track/:код` | получатель |
 
@@ -78,6 +98,8 @@ curl http://localhost:8080/health
 | `DGIS_API_KEY` | — (ключ API 2GIS; без него проверка адресов и создание заявок отвечают `503`) |
 | `GEOCODER_CITY` | — (город, в котором ищутся адреса, например `Астана`) |
 | `DGIS_GEOCODER_URL` | `https://catalog.api.2gis.com/3.0/items/geocode` |
+| `DGIS_MAPGL_KEY` | — (ключ 2GIS MapGL для карты диспетчера; передаётся в браузер, без него карта не показывается) |
+| `MAP_CENTER` | — (центр карты `долгота,широта`; если не задан, ищется центр `GEOCODER_CITY`) |
 
 ## Остановка
 

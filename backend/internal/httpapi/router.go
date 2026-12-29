@@ -11,12 +11,21 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/yerzat45/delivery/backend/internal/couriers"
 	"github.com/yerzat45/delivery/backend/internal/geocode"
 	"github.com/yerzat45/delivery/backend/internal/orders"
 )
 
-func NewRouter(pool *pgxpool.Pool, geocoder geocode.Geocoder) http.Handler {
-	oa := &ordersAPI{store: orders.NewStore(pool), geocoder: geocoder}
+// Deps — зависимости роутера.
+type Deps struct {
+	Geocoder geocode.Geocoder
+	Map      MapConfig
+}
+
+func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
+	oa := &ordersAPI{store: orders.NewStore(pool), geocoder: deps.Geocoder}
+	ca := &couriersAPI{store: couriers.NewStore(pool)}
+	cfg := newConfigAPI(deps.Map, deps.Geocoder)
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -28,12 +37,22 @@ func NewRouter(pool *pgxpool.Pool, geocoder geocode.Geocoder) http.Handler {
 
 	r.Route("/api", func(r chi.Router) {
 		r.Get("/health", healthHandler(pool))
+		r.Get("/config", cfg.get)
 		r.Get("/geocode", oa.geocodeHandler)
 
 		r.Route("/orders", func(r chi.Router) {
 			r.Get("/", oa.list)
 			r.Post("/", oa.create)
 			r.Get("/{id}", oa.get)
+			r.Put("/{id}", oa.update)
+			r.Get("/{id}/history", oa.history)
+			r.Post("/{id}/status", oa.changeStatus)
+		})
+
+		r.Route("/couriers", func(r chi.Router) {
+			r.Get("/", ca.list)
+			r.Post("/", ca.create)
+			r.Patch("/{id}", ca.update)
 		})
 	})
 
