@@ -25,8 +25,10 @@ backend/
   migrations/         SQL-миграции goose (встраиваются в бинарник через embed)
 frontend/
   src/router.tsx      маршруты: /, /dispatcher, /dispatcher/couriers, /courier, /track/:code
-  src/pages/          страницы разделов (dispatcher/ — карта MapGL, форма, панель заявки, курьеры)
+  src/pages/          страницы разделов (dispatcher/ — карта MapGL, форма, панель заявки, курьеры;
+                      CourierPage + courier/ — мобильная часть курьера)
   src/api.ts          запросы к API
+  public/             манифест PWA, sw.js (service worker), иконки
 docs/TZ.md            техническое задание и этапы
 docker-compose.yml    PostgreSQL для локальной разработки
 ```
@@ -62,6 +64,9 @@ cd frontend && npm run build          # tsc + vite build
   `delivered`, `failed`, `cancelled` (соответствие русским названиям — в docs/TZ.md).
 - Каждая смена статуса пишется в `order_status_history`; статус меняется только через
   `orders.Store.ChangeStatus`, допустимые переходы — в `transitions` (`backend/internal/orders`).
+  Курьеру доступны только `courierTransitions` (через `StatusChange.AsCourier`).
+- API курьера — `/api/courier/{courierId}/...`; на этапе 6 `courierId` заменит курьер из JWT.
+- Запросы `/api` service worker не кэширует; меняя `frontend/public/sw.js`, поднимайте версию `CACHE`.
 - Новая миграция — новый файл `backend/migrations/NNNNN_описание.sql` с секциями
   `-- +goose Up` / `-- +goose Down`. Уже применённые миграции не редактировать.
 - Тексты интерфейса — на русском.

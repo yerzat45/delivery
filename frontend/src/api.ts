@@ -167,3 +167,30 @@ export type AppConfig = { mapgl_key: string; city: string; map_center: [number, 
 export function fetchConfig(): Promise<AppConfig> {
   return request<AppConfig>('/api/config')
 }
+
+// Мобильная часть курьера. До этапа 6 курьер передаётся в пути, потом — из JWT.
+
+export function fetchCourier(courierId: number): Promise<Courier> {
+  return request<Courier>(`/api/courier/${courierId}`)
+}
+
+export async function fetchCourierOrders(courierId: number, closed = false): Promise<Order[]> {
+  const body = await request<{ items: Order[] }>(`/api/courier/${courierId}/orders${closed ? '?closed=true' : ''}`)
+  return body.items
+}
+
+export function courierChangeStatus(
+  courierId: number,
+  orderId: number,
+  change: { status: OrderStatus; comment?: string },
+): Promise<Order> {
+  return request<Order>(`/api/courier/${courierId}/orders/${orderId}/status`, {
+    method: 'POST',
+    body: JSON.stringify(change),
+  })
+}
+
+/** Ссылка на маршрут в 2GIS от текущего местоположения до точки. */
+export function routeUrl(lon: number, lat: number): string {
+  return `https://2gis.ru/directions/points/%7C${lon.toFixed(6)}%2C${lat.toFixed(6)}`
+}

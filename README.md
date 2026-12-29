@@ -56,6 +56,9 @@ curl http://localhost:8080/health
 | `POST` | `/api/couriers` | добавить курьера: `{"full_name", "phone"}` |
 | `PATCH` | `/api/couriers/{id}` | изменить курьера: `full_name`, `phone`, `is_active` |
 | `GET` | `/api/config` | ключ 2GIS MapGL и центр карты для frontend |
+| `GET` | `/api/courier/{courierId}` | курьер (мобильная часть) |
+| `GET` | `/api/courier/{courierId}/orders?closed=true` | заявки курьера: незакрытые или 30 последних закрытых |
+| `POST` | `/api/courier/{courierId}/orders/{id}/status` | курьер меняет статус своей заявки: `{"status", "comment"}` |
 | `GET` | `/api/geocode?q=` | проверить адрес в 2GIS (до 5 вариантов) |
 
 Тело `POST /api/orders`: `sender_name`, `sender_phone`, `pickup_address`, `recipient_name`,
@@ -72,6 +75,10 @@ curl http://localhost:8080/health
 | `picked_up` | `in_transit`, `failed`, `cancelled` |
 | `in_transit` | `delivered`, `failed` |
 
+Сам курьер (маршруты `/api/courier/...`) может только: `assigned → picked_up`, `picked_up → in_transit | failed`,
+`in_transit → delivered | failed`; для `failed` нужна причина в `comment`. Чужая заявка для курьера — `404`.
+До этапа 6 курьер определяется по `courierId` в пути, потом — по JWT.
+
 Недопустимый переход и изменение закрытой заявки (`delivered`, `failed`, `cancelled`) — `409`.
 Отключить курьера с незакрытыми заявками нельзя (`409`), назначить отключённого — тоже (`422`).
 
@@ -84,8 +91,17 @@ curl http://localhost:8080/health
 |---|---|
 | `/dispatcher` | диспетчер: карта, заявки, назначение курьеров |
 | `/dispatcher/couriers` | диспетчер: курьеры |
-| `/courier` | курьер (с телефона) |
+| `/courier` | курьер с телефона (PWA): свои заявки, звонок, маршрут в 2GIS, смена статуса |
 | `/track/:код` | получатель |
+
+## PWA курьера
+
+Манифест — `frontend/public/manifest.webmanifest` (старт с `/courier`), service worker — `frontend/public/sw.js`.
+Service worker регистрируется только в сборке (`npm run build`, проверка — `npm run preview`), в `npm run dev` его нет.
+Он хранит оболочку приложения и файлы сборки для запуска без сети; запросы `/api` не кэшируются.
+Установка на телефон требует HTTPS (кроме `localhost`). После изменения `sw.js` поднимите версию `CACHE` в нём.
+
+Пока нет входа (этап 6), курьер выбирает себя из списка, выбор хранится в браузере телефона.
 
 ## Настройки
 

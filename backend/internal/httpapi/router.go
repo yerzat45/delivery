@@ -25,6 +25,7 @@ type Deps struct {
 func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 	oa := &ordersAPI{store: orders.NewStore(pool), geocoder: deps.Geocoder}
 	ca := &couriersAPI{store: couriers.NewStore(pool)}
+	cma := &courierAppAPI{orders: oa.store, couriers: ca.store, ordersAPI: oa}
 	cfg := newConfigAPI(deps.Map, deps.Geocoder)
 
 	r := chi.NewRouter()
@@ -53,6 +54,13 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 			r.Get("/", ca.list)
 			r.Post("/", ca.create)
 			r.Patch("/{id}", ca.update)
+		})
+
+		// Мобильная часть курьера (этап 4).
+		r.Route("/courier/{courierId}", func(r chi.Router) {
+			r.Get("/", cma.me)
+			r.Get("/orders", cma.list)
+			r.Post("/orders/{id}/status", cma.changeStatus)
 		})
 	})
 

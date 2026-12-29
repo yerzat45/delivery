@@ -475,3 +475,154 @@ table.orders tbody tr.inactive {
 .inline-fields button {
   margin-top: 1.55rem;
 }
+
+/* Курьер (мобильная часть) */
+
+.courier-app {
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+.courier-app h1 {
+  font-size: 1.4rem;
+  margin-top: 0;
+}
+
+.center {
+  text-align: center;
+}
+
+button.big,
+a.btn.big {
+  padding: 0.8rem 1rem;
+  font-size: 1.05rem;
+  width: 100%;
+}
+
+a.btn {
+  display: inline-block;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  background: #f6f8fa;
+  color: #1f6feb;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.courier-choose {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.courier-choose button {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  text-align: left;
+}
+
+.courier-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.75rem;
+}
+
+.courier-tabs {
+  display: flex;
+  gap: 0;
+  margin-bottom: 0.75rem;
+}
+
+.courier-tabs button {
+  flex: 1;
+  border-radius: 0;
+  padding: 0.6rem;
+}
+
+.courier-tabs button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.courier-tabs button:last-child {
+  border-radius: 0 6px 6px 0;
+  border-left: none;
+}
+
+.courier-tabs button[aria-selected='true'] {
+  background: #1f6feb;
+  border-color: #1f6feb;
+  color: #fff;
+  font-weight: 600;
+}
+
+.courier-card {
+  border-left-width: 4px;
+}
+
+.status-border-assigned { border-left-color: #8250df; }
+.status-border-picked_up,
+.status-border-in_transit { border-left-color: #bf8700; }
+
+.courier-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.5rem;
+  font-size: 1.1rem;
+}
+
+.stop {
+  padding: 0.5rem 0.6rem;
+  border-radius: 6px;
+  margin-bottom: 0.5rem;
+  opacity: 0.75;
+}
+
+.stop.current {
+  background: #f6f8fa;
+  opacity: 1;
+  outline: 1px solid #d0d7de;
+}
+
+.stop-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+}
+
+.stop-address {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.stop-links {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.courier-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.closed-list {
+  list-style: none;
+  padding: 0.5rem 1rem;
+}
+
+.closed-list li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid #d8dee4;
+}
+
+.closed-list li:last-child {
+  border-bottom: none;
+}

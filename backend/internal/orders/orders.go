@@ -47,6 +47,27 @@ var transitions = map[string][]string{
 	StatusCancelled: {},
 }
 
+// courierTransitions — переходы, доступные самому курьеру с телефона.
+var courierTransitions = map[string][]string{
+	StatusAssigned:  {StatusPickedUp},
+	StatusPickedUp:  {StatusInTransit, StatusFailed},
+	StatusInTransit: {StatusDelivered, StatusFailed},
+}
+
+// CourierNextStatuses — статусы, в которые курьер может перевести свою заявку.
+func CourierNextStatuses(from string) []string {
+	return append([]string{}, courierTransitions[from]...)
+}
+
+func canCourierTransition(from, to string) bool {
+	for _, s := range courierTransitions[from] {
+		if s == to {
+			return true
+		}
+	}
+	return false
+}
+
 // NextStatuses возвращает статусы, в которые можно перевести заявку.
 func NextStatuses(from string) []string {
 	return append([]string{}, transitions[from]...)
@@ -73,6 +94,7 @@ var (
 	ErrCourierRequired   = errors.New("courier is required")
 	ErrCourierNotFound   = errors.New("courier not found")
 	ErrCourierInactive   = errors.New("courier is inactive")
+	ErrReasonRequired    = errors.New("reason is required")
 )
 
 type Order struct {
@@ -250,6 +272,9 @@ type StatusChange struct {
 	Status    string
 	CourierID *int64
 	Comment   string
+	// AsCourier — статус меняет сам курьер: заявка должна быть на нём,
+	// доступны только courierTransitions, для failed нужна причина в Comment.
+	AsCourier *int64
 }
 
 // ChangeStatus переводит заявку в новый статус и пишет запись в историю.
@@ -261,14 +286,28 @@ func (s *Store) ChangeStatus(ctx context.Context, id int64, ch StatusChange) (Or
 	}
 	defer tx.Rollback(ctx)
 
-	from, err := lockStatus(ctx, tx, id)
+	var from string
+	var orderCourier *int64
+	err = tx.QueryRow(ctx, `SELECT status, courier_id FROM orders WHERE id = $1 FOR UPDATE`, id).Scan(&from, &orderCourier)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Order{}, ErrNotFound
+	}
 	if err != nil {
 		return Order{}, err
+	}
+	if ch.AsCourier != nil {
+		// Чужая заявка для курьера не существует.
+		if orderCourier == nil || *orderCourier != *ch.AsCourier {
+			return Order{}, ErrNotFound
+		}
+		if ch.Status == StatusFailed && ch.Comment == "" {
+			return Order{}, ErrReasonRequired
+		}
 	}
 	if IsFinal(from) {
 		return Order{}, ErrFinal
 	}
-	if !CanTransition(from, ch.Status) {
+	if !CanTransition(from, ch.Status) || (ch.AsCourier != nil && !canCourierTransition(from, ch.Status)) {
 		return Order{}, ErrInvalidTransition
 	}
 
@@ -333,6 +372,8 @@ type ListFilter struct {
 	CourierID int64
 	// Active — только незакрытые заявки (не delivered, failed, cancelled).
 	Active bool
+	// Closed — только закрытые заявки.
+	Closed bool
 	Limit  int
 }
 
@@ -342,8 +383,9 @@ func (s *Store) List(ctx context.Context, f ListFilter) ([]Order, error) {
 		WHERE ($1 = '' OR o.status = $1)
 		  AND ($2 = 0 OR o.courier_id = $2)
 		  AND (NOT $3 OR o.status NOT IN ('delivered', 'failed', 'cancelled'))
-		ORDER BY o.created_at DESC, o.id DESC
-		LIMIT $4`, f.Status, f.CourierID, f.Active, f.Limit)
+		  AND (NOT $4 OR o.status IN ('delivered', 'failed', 'cancelled'))
+		ORDER BY CASE WHEN $4 THEN o.updated_at ELSE o.created_at END DESC, o.id DESC
+		LIMIT $5`, f.Status, f.CourierID, f.Active, f.Closed, f.Limit)
 	if err != nil {
 		return nil, err
 	}
