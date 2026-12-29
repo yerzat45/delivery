@@ -1,0 +1,60 @@
+# CLAUDE.md
+
+TMS — сервис адресной доставки по городу: от подачи заявки до вручения получателю.
+Полное ТЗ и этапы MVP — в [docs/TZ.md](docs/TZ.md).
+
+## Стек
+
+- **Backend**: Go, роутер chi, PostgreSQL через pgx (pgxpool), миграции goose, вход по JWT (этап 6).
+- **Frontend**: Vite + React + TypeScript, React Router, TanStack Query.
+- **Карты**: 2GIS MapGL и Геокодер (этап 3).
+- **Уведомления**: в сервисе и в WhatsApp через ChatApp (этап 5).
+- Курьер работает через мобильную веб-версию (PWA); отдельного приложения нет.
+
+## Структура
+
+```
+backend/
+  cmd/api/            точка входа HTTP API (main.go)
+  internal/config/    настройки из переменных окружения
+  internal/db/        пул pgx и запуск миграций goose
+  internal/httpapi/   роутер chi и обработчики
+  migrations/         SQL-миграции goose (встраиваются в бинарник через embed)
+frontend/
+  src/router.tsx      маршруты: /, /dispatcher, /courier, /track/:code
+  src/pages/          страницы разделов
+  src/api.ts          запросы к API
+docs/TZ.md            техническое задание и этапы
+docker-compose.yml    PostgreSQL для локальной разработки
+```
+
+## Запуск
+
+```sh
+docker compose up -d --wait          # PostgreSQL на localhost:5433
+cd backend && go run ./cmd/api       # API на :8080, миграции применяются при старте
+cd frontend && npm install && npm run dev   # http://localhost:5173
+```
+
+Переменные backend: `HTTP_ADDR` (по умолчанию `:8080`),
+`DATABASE_URL` (по умолчанию `postgres://tms:tms@localhost:5433/tms?sslmode=disable`).
+Порт Postgres в compose меняется через `POSTGRES_PORT`; тогда поменяйте и `DATABASE_URL`.
+
+Vite проксирует `/api` и `/health` на `http://localhost:8080` (переопределяется `VITE_API_PROXY`).
+
+## Проверки
+
+```sh
+cd backend && go build ./... && go vet ./...
+cd frontend && npm run build          # tsc + vite build
+```
+
+## Соглашения
+
+- Все маршруты API — под `/api/...`; `/health` есть и в корне, и как `/api/health`.
+- Статусы заявки в БД хранятся кодами: `created`, `assigned`, `picked_up`, `in_transit`,
+  `delivered`, `failed`, `cancelled` (соответствие русским названиям — в docs/TZ.md).
+- Каждая смена статуса пишется в `order_status_history`.
+- Новая миграция — новый файл `backend/migrations/NNNNN_описание.sql` с секциями
+  `-- +goose Up` / `-- +goose Down`. Уже применённые миграции не редактировать.
+- Тексты интерфейса — на русском.
