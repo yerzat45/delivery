@@ -13,6 +13,7 @@ import (
 
 	"github.com/yerzat45/delivery/backend/internal/couriers"
 	"github.com/yerzat45/delivery/backend/internal/geocode"
+	"github.com/yerzat45/delivery/backend/internal/notify"
 	"github.com/yerzat45/delivery/backend/internal/orders"
 )
 
@@ -20,6 +21,8 @@ import (
 type Deps struct {
 	Geocoder geocode.Geocoder
 	Map      MapConfig
+	// Notifier — уведомления получателю при смене статуса; nil — без уведомлений.
+	Notifier *notify.Notifier
 }
 
 func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
@@ -27,6 +30,10 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 	ca := &couriersAPI{store: couriers.NewStore(pool)}
 	cma := &courierAppAPI{orders: oa.store, couriers: ca.store, ordersAPI: oa}
 	cfg := newConfigAPI(deps.Map, deps.Geocoder)
+	if deps.Notifier != nil {
+		oa.store.OnStatus = deps.Notifier.Enqueue
+	}
+	ta := &trackAPI{pool: pool, orders: oa.store}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -48,6 +55,7 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 			r.Put("/{id}", oa.update)
 			r.Get("/{id}/history", oa.history)
 			r.Post("/{id}/status", oa.changeStatus)
+			r.Get("/{id}/notifications", ta.notifications)
 		})
 
 		r.Route("/couriers", func(r chi.Router) {
@@ -55,6 +63,9 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 			r.Post("/", ca.create)
 			r.Patch("/{id}", ca.update)
 		})
+
+		// Публичное отслеживание для получателя (этап 5).
+		r.Get("/track/{code}", ta.get)
 
 		// Мобильная часть курьера (этап 4).
 		r.Route("/courier/{courierId}", func(r chi.Router) {

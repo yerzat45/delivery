@@ -152,6 +152,9 @@ type HistoryEntry struct {
 
 type Store struct {
 	pool *pgxpool.Pool
+	// OnStatus вызывается в транзакции создания заявки (from = "") и каждой смены статуса,
+	// с заявкой уже в новом статусе. Ошибка откатывает всю операцию.
+	OnStatus func(ctx context.Context, tx pgx.Tx, from string, o Order) error
 }
 
 func NewStore(pool *pgxpool.Pool) *Store {
@@ -230,7 +233,20 @@ func (s *Store) create(ctx context.Context, f Fields, code string) (Order, error
 	if err != nil {
 		return Order{}, err
 	}
+	if err := s.onStatus(ctx, tx, "", o); err != nil {
+		return Order{}, err
+	}
 	return o, tx.Commit(ctx)
+}
+
+func (s *Store) onStatus(ctx context.Context, tx pgx.Tx, from string, o Order) error {
+	if s.OnStatus == nil {
+		return nil
+	}
+	if err := s.OnStatus(ctx, tx, from, o); err != nil {
+		return fmt.Errorf("status hook: %w", err)
+	}
+	return nil
 }
 
 // Update меняет данные заявки. Закрытую заявку менять нельзя (ErrFinal).
@@ -354,6 +370,9 @@ func (s *Store) ChangeStatus(ctx context.Context, id int64, ch StatusChange) (Or
 	if err != nil {
 		return Order{}, err
 	}
+	if err := s.onStatus(ctx, tx, from, o); err != nil {
+		return Order{}, err
+	}
 	return o, tx.Commit(ctx)
 }
 
@@ -400,6 +419,11 @@ func (s *Store) List(ctx context.Context, f ListFilter) ([]Order, error) {
 		out = append(out, o)
 	}
 	return out, rows.Err()
+}
+
+// GetByTrackingCode ищет заявку по коду отслеживания (без учёта регистра).
+func (s *Store) GetByTrackingCode(ctx context.Context, code string) (Order, error) {
+	return scan(s.pool.QueryRow(ctx, selectOrder+` WHERE o.tracking_code = upper($1)`, code))
 }
 
 func (s *Store) Get(ctx context.Context, id int64) (Order, error) {

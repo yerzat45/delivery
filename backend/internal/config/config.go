@@ -20,6 +20,17 @@ type Config struct {
 	// Карта 2GIS MapGL.
 	DGISMapGLKey string      // DGIS_MAPGL_KEY — ключ MapGL (передаётся в браузер)
 	MapCenter    *[2]float64 // MAP_CENTER — "долгота,широта" центра карты
+
+	// PUBLIC_URL — адрес сервиса для ссылок в уведомлениях, например https://tms.example.com.
+	PublicURL string
+
+	// WhatsApp через ChatApp (https://api.chatapp.online/docs/).
+	ChatAppEmail     string // CHATAPP_EMAIL
+	ChatAppPassword  string // CHATAPP_PASSWORD
+	ChatAppAppID     string // CHATAPP_APP_ID
+	ChatAppLicenseID string // CHATAPP_LICENSE_ID
+	ChatAppMessenger string // CHATAPP_MESSENGER — grWhatsApp (по умолчанию), caWhatsApp или WhatsApp
+	ChatAppURL       string // CHATAPP_URL — адрес API (для тестов и прокси)
 }
 
 func Load() (Config, error) {
@@ -35,6 +46,14 @@ func Load() (Config, error) {
 		GeocoderCity:    os.Getenv("GEOCODER_CITY"),
 		DGISMapGLKey:    os.Getenv("DGIS_MAPGL_KEY"),
 		MapCenter:       center,
+
+		PublicURL:        os.Getenv("PUBLIC_URL"),
+		ChatAppEmail:     os.Getenv("CHATAPP_EMAIL"),
+		ChatAppPassword:  os.Getenv("CHATAPP_PASSWORD"),
+		ChatAppAppID:     os.Getenv("CHATAPP_APP_ID"),
+		ChatAppLicenseID: os.Getenv("CHATAPP_LICENSE_ID"),
+		ChatAppMessenger: getenv("CHATAPP_MESSENGER", "grWhatsApp"),
+		ChatAppURL:       getenv("CHATAPP_URL", "https://api.chatapp.online"),
 	}, nil
 }
 

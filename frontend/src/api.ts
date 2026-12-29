@@ -194,3 +194,44 @@ export function courierChangeStatus(
 export function routeUrl(lon: number, lat: number): string {
   return `https://2gis.ru/directions/points/%7C${lon.toFixed(6)}%2C${lat.toFixed(6)}`
 }
+
+// Отслеживание для получателя (публично, по коду).
+
+export type TrackInfo = {
+  tracking_code: string
+  order_id: number
+  status: OrderStatus
+  recipient_name: string
+  delivery_address: string
+  courier_name: string
+  created_at: string
+  updated_at: string
+  timeline: { status: OrderStatus; at: string }[]
+  messages: { text: string; at: string }[]
+}
+
+export function fetchTrack(code: string): Promise<TrackInfo> {
+  return request<TrackInfo>(`/api/track/${encodeURIComponent(code)}`)
+}
+
+export type Notification = {
+  id: number
+  channel: 'web' | 'whatsapp'
+  event: OrderStatus
+  recipient: string
+  text: string
+  state: 'queued' | 'sent' | 'failed' | 'skipped'
+  attempts: number
+  last_error: string
+  created_at: string
+  sent_at: string | null
+}
+
+export async function fetchNotifications(orderId: number): Promise<Notification[]> {
+  const body = await request<{ items: Notification[] }>(`/api/orders/${orderId}/notifications`)
+  return body.items
+}
+
+export function trackUrl(code: string): string {
+  return `${window.location.origin}/track/${code}`
+}

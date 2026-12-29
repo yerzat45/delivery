@@ -15,6 +15,7 @@ import (
 	"github.com/yerzat45/delivery/backend/internal/db"
 	"github.com/yerzat45/delivery/backend/internal/geocode"
 	"github.com/yerzat45/delivery/backend/internal/httpapi"
+	"github.com/yerzat45/delivery/backend/internal/notify"
 )
 
 func main() {
@@ -51,11 +52,39 @@ func run() error {
 	}
 	geocoder := geocode.NewClient(cfg.DGISGeocoderURL, cfg.DGISKey, cfg.GeocoderCity)
 
+	chatapp := &notify.ChatApp{
+		BaseURL:   cfg.ChatAppURL,
+		Email:     cfg.ChatAppEmail,
+		Password:  cfg.ChatAppPassword,
+		AppID:     cfg.ChatAppAppID,
+		LicenseID: cfg.ChatAppLicenseID,
+		Messenger: cfg.ChatAppMessenger,
+	}
+	if !chatapp.Configured() {
+		slog.Warn("ChatApp is not configured (CHATAPP_EMAIL, CHATAPP_PASSWORD, CHATAPP_APP_ID, CHATAPP_LICENSE_ID): WhatsApp notifications are skipped")
+	}
+	if cfg.PublicURL == "" {
+		slog.Warn("PUBLIC_URL is not set: notifications go without a tracking link")
+	}
+	// У воркера свой контекст: при любом выходе из run он останавливается до закрытия пула БД.
+	worker := &notify.Worker{Pool: pool, Sender: chatapp}
+	workerCtx, stopWorker := context.WithCancel(ctx)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		worker.Run(workerCtx)
+	}()
+	defer func() {
+		stopWorker()
+		<-workerDone
+	}()
+
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: httpapi.NewRouter(pool, httpapi.Deps{
 			Geocoder: geocoder,
 			Map:      httpapi.MapConfig{MapGLKey: cfg.DGISMapGLKey, City: cfg.GeocoderCity, Center: cfg.MapCenter},
+			Notifier: &notify.Notifier{PublicURL: cfg.PublicURL},
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

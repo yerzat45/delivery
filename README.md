@@ -56,6 +56,8 @@ curl http://localhost:8080/health
 | `POST` | `/api/couriers` | добавить курьера: `{"full_name", "phone"}` |
 | `PATCH` | `/api/couriers/{id}` | изменить курьера: `full_name`, `phone`, `is_active` |
 | `GET` | `/api/config` | ключ 2GIS MapGL и центр карты для frontend |
+| `GET` | `/api/orders/{id}/notifications` | журнал уведомлений получателю (сайт и WhatsApp, со статусом отправки) |
+| `GET` | `/api/track/{код}` | публично: статус доставки для получателя (без телефонов и данных отправителя) |
 | `GET` | `/api/courier/{courierId}` | курьер (мобильная часть) |
 | `GET` | `/api/courier/{courierId}/orders?closed=true` | заявки курьера: незакрытые или 30 последних закрытых |
 | `POST` | `/api/courier/{courierId}/orders/{id}/status` | курьер меняет статус своей заявки: `{"status", "comment"}` |
@@ -92,7 +94,18 @@ curl http://localhost:8080/health
 | `/dispatcher` | диспетчер: карта, заявки, назначение курьеров |
 | `/dispatcher/couriers` | диспетчер: курьеры |
 | `/courier` | курьер с телефона (PWA): свои заявки, звонок, маршрут в 2GIS, смена статуса |
-| `/track/:код` | получатель |
+| `/track`, `/track/:код` | получатель: статус доставки по коду и уведомления |
+
+## Уведомления получателю
+
+При создании заявки и каждой смене статуса в той же транзакции пишутся уведомления (таблица `notifications`):
+
+- **на сайте** — все события, их видно на странице `/track/:код`;
+- **WhatsApp через ChatApp** — только «создана» (с кодом и ссылкой), «в пути», «вручена», «не доставлена», «отменена».
+  Их отправляет фоновый воркер в процессе API: каждые 5 секунд, до 5 попыток с паузой от 30 секунд до 30 минут.
+  Без настроек ChatApp сообщения помечаются «пропущено». Журнал и статус отправки видны диспетчеру в панели заявки.
+
+Ссылка в сообщениях строится из `PUBLIC_URL`; без него в сообщении только код отслеживания.
 
 ## PWA курьера
 
@@ -115,6 +128,11 @@ Service worker регистрируется только в сборке (`npm r
 | `GEOCODER_CITY` | — (город, в котором ищутся адреса, например `Астана`) |
 | `DGIS_GEOCODER_URL` | `https://catalog.api.2gis.com/3.0/items/geocode` |
 | `DGIS_MAPGL_KEY` | — (ключ 2GIS MapGL для карты диспетчера; передаётся в браузер, без него карта не показывается) |
+| `PUBLIC_URL` | — (адрес сервиса для ссылки отслеживания в уведомлениях, например `https://tms.example.com`) |
+| `CHATAPP_EMAIL`, `CHATAPP_PASSWORD`, `CHATAPP_APP_ID` | — (вход в API ChatApp; без них WhatsApp не отправляется) |
+| `CHATAPP_LICENSE_ID` | — (лицензия ChatApp, к которой подключён номер WhatsApp) |
+| `CHATAPP_MESSENGER` | `grWhatsApp` (тип мессенджера в ChatApp: `grWhatsApp`, `caWhatsApp` или `WhatsApp`) |
+| `CHATAPP_URL` | `https://api.chatapp.online` |
 | `MAP_CENTER` | — (центр карты `долгота,широта`; если не задан, ищется центр `GEOCODER_CITY`) |
 
 ## Остановка

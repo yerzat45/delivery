@@ -21,6 +21,7 @@ export const router = createBrowserRouter([
         ],
       },
       { path: '/courier', element: <CourierPage /> },
+      { path: '/track', element: <TrackPage /> },
       { path: '/track/:code', element: <TrackPage /> },
     ],
   },

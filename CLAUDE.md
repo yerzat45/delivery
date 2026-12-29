@@ -21,6 +21,7 @@ backend/
   internal/geocode/   клиент Геокодера 2GIS
   internal/orders/    заявки: хранилище (pgx) и допустимые переходы статусов
   internal/couriers/  курьеры (pgx)
+  internal/notify/    уведомления получателю: тексты, очередь, воркер, клиент ChatApp (WhatsApp)
   internal/httpapi/   роутер chi и обработчики
   migrations/         SQL-миграции goose (встраиваются в бинарник через embed)
 frontend/
@@ -46,6 +47,8 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 Геокодер 2GIS: `DGIS_API_KEY` (без него `/api/geocode` и `POST /api/orders` отвечают 503),
 `GEOCODER_CITY` (город поиска), `DGIS_GEOCODER_URL` (переопределение адреса метода).
 Карта: `DGIS_MAPGL_KEY` (отдаётся в браузер через `/api/config`), `MAP_CENTER` (`долгота,широта`).
+Уведомления: `PUBLIC_URL` (ссылка `/track/:код`), `CHATAPP_EMAIL`, `CHATAPP_PASSWORD`, `CHATAPP_APP_ID`,
+`CHATAPP_LICENSE_ID`, `CHATAPP_MESSENGER`; без ChatApp WhatsApp-уведомления помечаются `skipped`.
 Порт Postgres в compose меняется через `POSTGRES_PORT`; тогда поменяйте и `DATABASE_URL`.
 
 Vite проксирует `/api` и `/health` на `http://localhost:8080` (переопределяется `VITE_API_PROXY`).
@@ -66,6 +69,9 @@ cd frontend && npm run build          # tsc + vite build
   `orders.Store.ChangeStatus`, допустимые переходы — в `transitions` (`backend/internal/orders`).
   Курьеру доступны только `courierTransitions` (через `StatusChange.AsCourier`).
 - API курьера — `/api/courier/{courierId}/...`; на этапе 6 `courierId` заменит курьер из JWT.
+- Уведомления пишутся хуком `orders.Store.OnStatus` (`notify.Notifier.Enqueue`) в транзакции смены статуса;
+  WhatsApp отправляет `notify.Worker`, по одному сообщению на транзакцию. `/api/track/{код}` публичный —
+  не отдавайте в нём телефоны и данные отправителя.
 - Запросы `/api` service worker не кэширует; меняя `frontend/public/sw.js`, поднимайте версию `CACHE`.
 - Новая миграция — новый файл `backend/migrations/NNNNN_описание.sql` с секциями
   `-- +goose Up` / `-- +goose Down`. Уже применённые миграции не редактировать.

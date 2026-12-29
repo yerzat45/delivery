@@ -4,7 +4,10 @@ import {
   changeStatus,
   fetchCouriers,
   fetchHistory,
+  fetchNotifications,
   statusLabels,
+  trackUrl,
+  type Notification,
   type Order,
   type OrderStatus,
   type StatusChange,
@@ -34,6 +37,12 @@ export function OrderPanel({ order, onEdit, onClose }: Props) {
 
   const couriers = useQuery({ queryKey: ['couriers', 'active'], queryFn: () => fetchCouriers(true) })
   const history = useQuery({ queryKey: ['history', order.id], queryFn: () => fetchHistory(order.id) })
+  // WhatsApp отправляется в фоне — пока что-то в очереди, журнал обновляется.
+  const notifications = useQuery({
+    queryKey: ['history', order.id, 'notifications'],
+    queryFn: () => fetchNotifications(order.id),
+    refetchInterval: (q) => (q.state.data?.some((n) => n.state === 'queued') ? 5_000 : false),
+  })
 
   const mutation = useMutation({
     mutationFn: (ch: StatusChange) => changeStatus(order.id, ch),
@@ -65,7 +74,10 @@ export function OrderPanel({ order, onEdit, onClose }: Props) {
       <dl className="details">
         <dt>Код</dt>
         <dd>
-          <code>{order.tracking_code}</code>
+          <code>{order.tracking_code}</code>{' '}
+          <a href={trackUrl(order.tracking_code)} target="_blank" rel="noreferrer">
+            страница получателя
+          </a>
         </dd>
         <dt>
           <span className="pin pin-a">A</span> Откуда
@@ -168,6 +180,41 @@ export function OrderPanel({ order, onEdit, onClose }: Props) {
           </li>
         ))}
       </ol>
+
+      <h3>Уведомления получателю</h3>
+      {notifications.isError && <small className="bad">{notifications.error.message}</small>}
+      {notifications.data?.length === 0 && <small className="muted">Пока нет.</small>}
+      <ul className="notifications">
+        {notifications.data?.map((n) => (
+          <li key={n.id}>
+            <span className={`channel channel-${n.channel}`}>{n.channel === 'web' ? 'на сайте' : 'WhatsApp'}</span>{' '}
+            {n.channel === 'whatsapp' && <NotificationState n={n} />}
+            <div className="notification-text">{n.text}</div>
+          </li>
+        ))}
+      </ul>
     </section>
+  )
+}
+
+const stateLabels: Record<Notification['state'], string> = {
+  queued: 'в очереди',
+  sent: 'отправлено',
+  failed: 'не отправлено',
+  skipped: 'пропущено',
+}
+
+function NotificationState({ n }: { n: Notification }) {
+  const cls = n.state === 'sent' ? 'ok' : n.state === 'failed' ? 'bad' : 'muted'
+  const details = [
+    n.attempts > 0 && `попыток: ${n.attempts}`,
+    n.last_error,
+    n.sent_at && dateFormat.format(new Date(n.sent_at)),
+  ].filter(Boolean)
+  return (
+    <small className={cls} title={details.join(' · ')}>
+      {stateLabels[n.state]}
+      {n.state !== 'sent' && n.last_error && <> — {n.last_error}</>}
+    </small>
   )
 }
