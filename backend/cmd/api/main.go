@@ -13,6 +13,7 @@ import (
 
 	"github.com/yerzat45/delivery/backend/internal/config"
 	"github.com/yerzat45/delivery/backend/internal/db"
+	"github.com/yerzat45/delivery/backend/internal/geocode"
 	"github.com/yerzat45/delivery/backend/internal/httpapi"
 )
 
@@ -39,9 +40,14 @@ func run() error {
 		return err
 	}
 
+	if cfg.DGISKey == "" {
+		slog.Warn("DGIS_API_KEY is not set: address check and order creation will return 503")
+	}
+	geocoder := geocode.NewClient(cfg.DGISGeocoderURL, cfg.DGISKey, cfg.GeocoderCity)
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpapi.NewRouter(pool),
+		Handler:           httpapi.NewRouter(pool, geocoder),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

@@ -18,11 +18,13 @@ backend/
   cmd/api/            точка входа HTTP API (main.go)
   internal/config/    настройки из переменных окружения
   internal/db/        пул pgx и запуск миграций goose
+  internal/geocode/   клиент Геокодера 2GIS
+  internal/orders/    хранилище заявок (pgx)
   internal/httpapi/   роутер chi и обработчики
   migrations/         SQL-миграции goose (встраиваются в бинарник через embed)
 frontend/
   src/router.tsx      маршруты: /, /dispatcher, /courier, /track/:code
-  src/pages/          страницы разделов
+  src/pages/          страницы разделов (dispatcher/ — форма и список заявок)
   src/api.ts          запросы к API
 docs/TZ.md            техническое задание и этапы
 docker-compose.yml    PostgreSQL для локальной разработки
@@ -38,6 +40,8 @@ cd frontend && npm install && npm run dev   # http://localhost:5173
 
 Переменные backend: `HTTP_ADDR` (по умолчанию `:8080`),
 `DATABASE_URL` (по умолчанию `postgres://tms:tms@localhost:5433/tms?sslmode=disable`).
+Геокодер 2GIS: `DGIS_API_KEY` (без него `/api/geocode` и `POST /api/orders` отвечают 503),
+`GEOCODER_CITY` (город поиска), `DGIS_GEOCODER_URL` (переопределение адреса метода).
 Порт Postgres в compose меняется через `POSTGRES_PORT`; тогда поменяйте и `DATABASE_URL`.
 
 Vite проксирует `/api` и `/health` на `http://localhost:8080` (переопределяется `VITE_API_PROXY`).
@@ -45,7 +49,7 @@ Vite проксирует `/api` и `/health` на `http://localhost:8080` (пе
 ## Проверки
 
 ```sh
-cd backend && go build ./... && go vet ./...
+cd backend && go build ./... && go vet ./... && go test ./...   # TEST_DATABASE_URL включает тест API с БД
 cd frontend && npm run build          # tsc + vite build
 ```
 
