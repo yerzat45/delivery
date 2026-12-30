@@ -13,6 +13,7 @@ import {
   type StatusChange,
 } from '../../api'
 import { dateFormat } from '../../format'
+import { displayPhone } from '../../phone'
 
 /** Подпись кнопки перехода в статус. */
 const actionLabels: Partial<Record<OrderStatus, string>> = {
@@ -85,7 +86,7 @@ export function OrderPanel({ order, onEdit, onClose }: Props) {
         <dd>
           {order.pickup_address}
           <small className="muted">
-            {order.sender_name}, {order.sender_phone}
+            {order.sender_name}, {displayPhone(order.sender_phone)}
           </small>
         </dd>
         <dt>
@@ -94,7 +95,7 @@ export function OrderPanel({ order, onEdit, onClose }: Props) {
         <dd>
           {order.delivery_address}
           <small className="muted">
-            {order.recipient_name}, {order.recipient_phone}
+            {order.recipient_name}, {displayPhone(order.recipient_phone)}
           </small>
         </dd>
         {order.comment && (

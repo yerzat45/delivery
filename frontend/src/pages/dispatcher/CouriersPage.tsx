@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, createCourier, fetchCouriers, setCourierPassword, updateCourier, type Courier } from '../../api'
+import { displayPhone } from '../../phone'
+import { PhoneInput } from '../../PhoneInput'
 
 export function CouriersPage() {
   const queryClient = useQueryClient()
@@ -46,12 +48,11 @@ export function CouriersPage() {
           </label>
           <label className="field">
             <span>Телефон</span>
-            <input
+            <PhoneInput
               name="phone"
-              type="tel"
-              placeholder="+7 700 123 45 67"
+              autoComplete="off"
               value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              onChange={(phone) => setForm((f) => ({ ...f, phone }))}
               aria-invalid={Boolean(fieldErrors.phone)}
             />
             {fieldErrors.phone && <small className="bad">{fieldErrors.phone}</small>}
@@ -70,7 +71,7 @@ export function CouriersPage() {
         {toggle.isError && <p className="bad">{toggle.error.message}</p>}
         {couriers.data?.length === 0 && <p className="muted">Курьеров пока нет.</p>}
         {couriers.data && couriers.data.length > 0 && (
-          <table className="orders">
+          <table className="orders cards">
             <thead>
               <tr>
                 <th>Имя</th>
@@ -84,14 +85,18 @@ export function CouriersPage() {
             <tbody>
               {couriers.data.map((c) => (
                 <tr key={c.id} className={c.is_active ? undefined : 'inactive'}>
-                  <td>{c.full_name}</td>
-                  <td className="nowrap">{c.phone}</td>
-                  <td>{c.active_orders}</td>
-                  <td>{c.is_active ? <span className="ok">работает</span> : <span className="muted">отключён</span>}</td>
-                  <td>
+                  <td data-label="Имя">{c.full_name}</td>
+                  <td data-label="Телефон" className="nowrap">
+                    {displayPhone(c.phone)}
+                  </td>
+                  <td data-label="В работе">{c.active_orders}</td>
+                  <td data-label="Статус">
+                    {c.is_active ? <span className="ok">работает</span> : <span className="muted">отключён</span>}
+                  </td>
+                  <td data-label="Вход">
                     <PasswordCell courier={c} />
                   </td>
-                  <td>
+                  <td className="cell-actions">
                     <button type="button" disabled={toggle.isPending} onClick={() => toggle.mutate(c)}>
                       {c.is_active ? 'Отключить' : 'Включить'}
                     </button>
@@ -157,7 +162,7 @@ function PasswordCell({ courier }: { courier: Courier }) {
         Отмена
       </button>
       {mutation.isError && <small className="bad">{mutation.error.message}</small>}
-      <small className="muted">Логин: {courier.phone}. Передайте пароль курьеру лично.</small>
+      <small className="muted">Логин: {displayPhone(courier.phone)}. Передайте пароль курьеру лично.</small>
     </form>
   )
 }

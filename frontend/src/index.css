@@ -269,8 +269,12 @@ table.orders small {
 }
 
 @media (max-width: 900px) {
+  /* minmax(0, …): длинные ссылки и названия не растягивают колонку шире экрана. */
   .dispatcher-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .side {
+    scroll-margin-top: 0.75rem;
   }
 }
 
@@ -290,6 +294,16 @@ table.orders small {
   background: #eef1f4;
   position: sticky;
   top: 1rem;
+}
+
+/* В одну колонку карта не должна липнуть к верху и закрывать панель заявки
+   (правило стоит после .map, чтобы перебить sticky). */
+@media (max-width: 900px) {
+  .map {
+    position: relative;
+    top: auto;
+    height: 380px;
+  }
 }
 
 .map-placeholder {
@@ -371,7 +385,7 @@ button.link {
 
 .details {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 0.35rem 0.75rem;
   margin: 0 0 0.75rem;
 }
@@ -837,6 +851,147 @@ button.link {
 
 .password-form small {
   flex-basis: 100%;
+}
+
+/* Длинные адреса, ссылки и коды переносятся, а не выталкивают блок за край экрана. */
+.details dd,
+.notifications li,
+.track-messages li,
+.stop-address,
+.client-route {
+  overflow-wrap: anywhere;
+}
+
+/* Телефон */
+
+@media (max-width: 640px) {
+  .main {
+    padding: 0.75rem;
+  }
+
+  .card {
+    padding: 0.75rem;
+  }
+
+  .login {
+    margin: 0.5rem auto;
+  }
+
+  .subnav {
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+
+  .toolbar {
+    flex-wrap: wrap;
+    gap: 0.5rem 0.75rem;
+  }
+
+  .toolbar .primary {
+    margin-left: 0;
+    width: 100%;
+    padding: 0.6rem;
+  }
+
+  .map {
+    height: 300px;
+  }
+
+  /* Адрес на всю ширину, кнопка проверки — под ним. */
+  .address-row {
+    flex-wrap: wrap;
+  }
+
+  .address-row input {
+    flex: 1 1 100%;
+  }
+
+  .address-row button {
+    flex: 1 1 auto;
+  }
+
+  .inline-fields .field {
+    min-width: 100%;
+    margin-bottom: 0.25rem;
+  }
+
+  .inline-fields button {
+    margin-top: 0.25rem;
+    width: 100%;
+  }
+
+  .password-form input {
+    min-width: 0;
+    flex-basis: 100%;
+  }
+
+  .courier-tabs button {
+    min-width: 0;
+    padding: 0.6rem 0.25rem;
+    font-size: 0.9rem;
+    white-space: normal;
+  }
+
+  .form-actions {
+    gap: 0.5rem 1rem;
+  }
+
+  /* Таблицы превращаются в карточки: строка — блок, у каждой ячейки подпись из data-label. */
+  table.orders.cards,
+  table.orders.cards tbody,
+  table.orders.cards tr {
+    display: block;
+    width: 100%;
+  }
+
+  table.orders.cards thead {
+    display: none;
+  }
+
+  table.orders.cards tr {
+    padding: 0.5rem 0.25rem;
+    border-bottom: 1px solid #d8dee4;
+  }
+
+  table.orders.cards td {
+    display: grid;
+    grid-template-columns: 5.5rem minmax(0, 1fr);
+    gap: 0.5rem;
+    padding: 0.15rem 0;
+    border: none;
+    overflow-wrap: anywhere;
+  }
+
+  table.orders.cards td::before {
+    content: attr(data-label);
+    color: #57606a;
+    font-size: 0.8rem;
+    padding-top: 0.1rem;
+  }
+
+  table.orders.cards td > .status {
+    justify-self: start;
+  }
+
+  table.orders.cards td:not([data-label]) {
+    display: block;
+  }
+
+  table.orders.cards td:not([data-label])::before {
+    content: none;
+  }
+
+  table.orders.cards td.nowrap {
+    white-space: normal;
+  }
+
+  table.orders.cards .cell-actions {
+    padding-top: 0.4rem;
+  }
+
+  .table-wrap {
+    overflow-x: visible;
+  }
 }
 
 @media (max-width: 560px) {

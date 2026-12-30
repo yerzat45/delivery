@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { fetchOrders, getOrder, statusLabels, type OrderStatus } from '../api'
 import { OrderForm } from './dispatcher/OrderForm'
@@ -14,6 +14,13 @@ export function DispatcherPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [mode, setMode] = useState<Mode>('view')
   const [notice, setNotice] = useState<string | null>(null)
+  const sideRef = useRef<HTMLDivElement>(null)
+
+  // На узком экране панель стоит под картой: показываем её, когда выбрали заявку или открыли форму.
+  function revealSide() {
+    if (!window.matchMedia('(max-width: 900px)').matches) return
+    requestAnimationFrame(() => sideRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
 
   const orders = useQuery({
     queryKey: ['orders', 'list', filter],
@@ -32,6 +39,7 @@ export function DispatcherPage() {
     setSelectedId(id)
     setMode('view')
     setNotice(null)
+    revealSide()
   }
 
   const order = selectedId != null ? (selected.data ?? null) : null
@@ -59,6 +67,7 @@ export function DispatcherPage() {
             setMode('new')
             setSelectedId(null)
             setNotice(null)
+            revealSide()
           }}
         >
           + Новая заявка
@@ -67,7 +76,7 @@ export function DispatcherPage() {
 
       <div className="dispatcher-grid">
         <OrdersMap orders={orders.data ?? []} selected={mode === 'new' ? null : order} onSelect={select} />
-        <div className="side">
+        <div className="side" ref={sideRef}>
           {notice && <p className="card ok">{notice}</p>}
           {mode === 'new' && (
             <OrderForm

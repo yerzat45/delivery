@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
 import { ApiError, login } from '../api'
 import { homeFor, useSession } from '../auth'
+import { PhoneInput } from '../PhoneInput'
 
 export function LoginPage() {
   const session = useSession()
@@ -35,11 +36,16 @@ export function LoginPage() {
         <h1>Вход</h1>
         <label className="field">
           <span>Логин или телефон</span>
-          <input
+          <PhoneInput
+            loginMode
             name="login"
+            type="text"
+            inputMode="text"
             autoComplete="username"
+            autoCapitalize="none"
+            placeholder="+7 700 123 4567"
             value={form.login}
-            onChange={(e) => setForm({ ...form, login: e.target.value })}
+            onChange={(login) => setForm({ ...form, login })}
             autoFocus
           />
         </label>

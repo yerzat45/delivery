@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ApiError, createOrder, updateOrder, type Order, type OrderFields } from '../../api'
+import { displayPhone } from '../../phone'
+import { PhoneInput } from '../../PhoneInput'
 import { AddressField } from './AddressField'
 
 const empty: OrderFields = {
@@ -40,7 +42,10 @@ type Props = {
 
 export function OrderForm({ order, onSaved, onCancel, create = createOrder, initial, title, submitLabel }: Props) {
   const queryClient = useQueryClient()
-  const [form, setForm] = useState<OrderFields>(order ? fieldsOf(order) : { ...empty, ...initial })
+  const [form, setForm] = useState<OrderFields>(() => {
+    const f = order ? fieldsOf(order) : { ...empty, ...initial }
+    return { ...f, sender_phone: displayPhone(f.sender_phone), recipient_phone: displayPhone(f.recipient_phone) }
+  })
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const mutation = useMutation({
@@ -80,13 +85,26 @@ export function OrderForm({ order, onSaved, onCancel, create = createOrder, init
     </label>
   )
 
+  const phone = (key: 'sender_phone' | 'recipient_phone') => (
+    <label className="field">
+      <span>Телефон</span>
+      <PhoneInput
+        name={key}
+        value={form[key]}
+        onChange={(v) => set(key, v)}
+        aria-invalid={Boolean(fieldErrors[key])}
+      />
+      {fieldErrors[key] && <small className="bad">{fieldErrors[key]}</small>}
+    </label>
+  )
+
   return (
     <form className="card order-form" onSubmit={submit}>
       <h2>{order ? `Заявка №${order.id}: редактирование` : (title ?? 'Новая заявка')}</h2>
       <fieldset>
         <legend>Отправитель</legend>
         {text('sender_name', 'Имя или организация')}
-        {text('sender_phone', 'Телефон', { type: 'tel', placeholder: '+7 700 123 45 67' })}
+        {phone('sender_phone')}
         <AddressField
           name="pickup_address"
           label="Адрес забора"
@@ -98,7 +116,7 @@ export function OrderForm({ order, onSaved, onCancel, create = createOrder, init
       <fieldset>
         <legend>Получатель</legend>
         {text('recipient_name', 'Имя')}
-        {text('recipient_phone', 'Телефон', { type: 'tel', placeholder: '+7 700 123 45 67' })}
+        {phone('recipient_phone')}
         <AddressField
           name="delivery_address"
           label="Адрес доставки"

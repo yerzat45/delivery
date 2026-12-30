@@ -1,5 +1,6 @@
 import { statusLabels, type Order } from '../../api'
 import { dateFormat } from '../../format'
+import { displayPhone } from '../../phone'
 
 type Props = {
   orders: Order[]
@@ -11,7 +12,7 @@ export function OrdersTable({ orders, selectedId, onSelect }: Props) {
   if (orders.length === 0) return <p className="muted">Заявок нет.</p>
   return (
     <div className="table-wrap">
-      <table className="orders">
+      <table className="orders cards">
         <thead>
           <tr>
             <th>№</th>
@@ -32,26 +33,32 @@ export function OrdersTable({ orders, selectedId, onSelect }: Props) {
               tabIndex={0}
               onKeyDown={(e) => e.key === 'Enter' && onSelect(o.id)}
             >
-              <td>{o.id}</td>
-              <td className="nowrap">{dateFormat.format(new Date(o.created_at))}</td>
-              <td>
+              <td data-label="№">{o.id}</td>
+              <td data-label="Создана" className="nowrap">
+                {dateFormat.format(new Date(o.created_at))}
+              </td>
+              <td data-label="Статус">
                 <span className={`status status-${o.status}`}>{statusLabels[o.status]}</span>
               </td>
-              <td>
-                <div>{o.pickup_address}</div>
-                <small className="muted">
-                  {o.sender_name}, {o.sender_phone}
-                </small>
+              <td data-label="Откуда">
+                <div>
+                  <div>{o.pickup_address}</div>
+                  <small className="muted">
+                    {o.sender_name}, {displayPhone(o.sender_phone)}
+                  </small>
+                </div>
               </td>
-              <td>
-                <div>{o.delivery_address}</div>
-                <small className="muted">
-                  {o.recipient_name}, {o.recipient_phone}
-                </small>
-                {o.comment && <small className="comment">{o.comment}</small>}
+              <td data-label="Куда">
+                <div>
+                  <div>{o.delivery_address}</div>
+                  <small className="muted">
+                    {o.recipient_name}, {displayPhone(o.recipient_phone)}
+                  </small>
+                  {o.comment && <small className="comment">{o.comment}</small>}
+                </div>
               </td>
-              <td>{o.courier_name ?? <span className="muted">—</span>}</td>
-              <td>
+              <td data-label="Курьер">{o.courier_name ?? <span className="muted">—</span>}</td>
+              <td data-label="Код">
                 <code>{o.tracking_code}</code>
               </td>
             </tr>

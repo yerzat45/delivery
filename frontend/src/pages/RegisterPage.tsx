@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
 import { ApiError, register, type Registration } from '../api'
 import { homeFor, useSession } from '../auth'
+import { PhoneInput } from '../PhoneInput'
 
 /** Регистрация клиента: имя, телефон (он же логин) и пароль. */
 export function RegisterPage() {
@@ -50,7 +51,16 @@ export function RegisterPage() {
       <form className="card" onSubmit={submit}>
         <h1>Регистрация</h1>
         {field('full_name', 'Имя', { autoComplete: 'name' })}
-        {field('phone', 'Телефон (будет логином)', { type: 'tel', autoComplete: 'tel', placeholder: '+7 700 123 45 67' })}
+        <label className="field">
+          <span>Телефон (будет логином)</span>
+          <PhoneInput
+            name="phone"
+            value={form.phone}
+            onChange={(v) => set('phone', v)}
+            aria-invalid={Boolean(fieldErrors.phone)}
+          />
+          {fieldErrors.phone && <small className="bad">{fieldErrors.phone}</small>}
+        </label>
         {field('password', 'Пароль, не короче 8 символов', { type: 'password', autoComplete: 'new-password' })}
         {mutation.isError && Object.keys(fieldErrors).length === 0 && (
           <p className="bad">{mutation.error instanceof ApiError ? mutation.error.message : 'Нет связи с сервером'}</p>
