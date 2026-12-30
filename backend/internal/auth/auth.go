@@ -24,6 +24,7 @@ import (
 const (
 	RoleDispatcher = "dispatcher"
 	RoleCourier    = "courier"
+	RoleClient     = "client"
 
 	// MinPasswordLen — минимальная длина пароля.
 	MinPasswordLen = 8
@@ -36,6 +37,7 @@ var (
 	ErrWeakPassword       = errors.New("password is too short")
 	ErrLoginTaken         = errors.New("login is already used")
 	ErrCourierNotFound    = errors.New("courier not found")
+	ErrInvalidPhone       = errors.New("invalid phone")
 )
 
 // User — вошедший пользователь.
@@ -227,6 +229,27 @@ func (s *Service) SetCourierPassword(ctx context.Context, courierID int64, passw
 		return ErrLoginTaken
 	}
 	return err
+}
+
+// RegisterClient создаёт учётную запись клиента: логин — телефон (+77001234567).
+// Телефон, уже занятый любой учётной записью (в том числе курьера), — ErrLoginTaken.
+func (s *Service) RegisterClient(ctx context.Context, phone, password, fullName string) (User, error) {
+	login := NormalizeLogin(phone)
+	if !strings.HasPrefix(login, "+") {
+		return User{}, ErrInvalidPhone
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return User{}, err
+	}
+	u := User{Login: login, Role: RoleClient, FullName: fullName}
+	err = s.pool.QueryRow(ctx, `INSERT INTO users (login, password_hash, role, full_name)
+		VALUES ($1, $2, 'client', $3) RETURNING id`, login, hash, fullName).Scan(&u.ID)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return User{}, ErrLoginTaken
+	}
+	return u, err
 }
 
 // CourierAccounts — id курьеров, у которых есть действующая учётная запись.

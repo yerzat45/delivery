@@ -16,6 +16,7 @@ export function Layout() {
         <nav>
           {role === 'dispatcher' && <NavLink to="/dispatcher">Диспетчерская</NavLink>}
           {role === 'courier' && <NavLink to="/courier">Мои заявки</NavLink>}
+          {role === 'client' && <NavLink to="/client">Мои заказы</NavLink>}
           <NavLink to="/track">Отследить</NavLink>
         </nav>
         <div className="header-user">

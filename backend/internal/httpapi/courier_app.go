@@ -105,3 +105,48 @@ func (a *courierAppAPI) changeStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, forCourier(o))
 }
+
+// available — GET /api/courier/orders/available: свободные заказы (созданные и без курьера),
+// старые первыми. Телефоны отправителя и получателя курьер видит, только когда возьмёт заказ.
+func (a *courierAppAPI) available(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.courier(w, r); !ok {
+		return
+	}
+	list, err := a.orders.List(r.Context(), orders.ListFilter{Available: true, Limit: 100})
+	if err != nil {
+		a.ordersAPI.storeFailed(w, "available orders", err)
+		return
+	}
+	for i := range list {
+		list[i] = forCourier(list[i])
+		list[i].SenderPhone, list[i].RecipientPhone = "", ""
+		list[i].ClientID, list[i].ClientName = nil, nil
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": list})
+}
+
+// take — POST /api/courier/orders/{id}/take: курьер берёт свободный заказ себе.
+// Если заказ уже взял кто-то другой — 409.
+func (a *courierAppAPI) take(w http.ResponseWriter, r *http.Request) {
+	c, ok := a.courier(w, r)
+	if !ok {
+		return
+	}
+	id, ok := idParam(w, r, "Заказ не найден")
+	if !ok {
+		return
+	}
+	o, err := a.orders.ChangeStatus(r.Context(), id, orders.StatusChange{
+		Status: orders.StatusAssigned, AsCourier: &c.ID, Comment: "Курьер взял заказ",
+	})
+	switch {
+	case errors.Is(err, orders.ErrAlreadyTaken):
+		writeError(w, http.StatusConflict, "Заказ уже взял другой курьер", nil)
+	case errors.Is(err, orders.ErrFinal):
+		writeError(w, http.StatusConflict, "Заказ отменён", nil)
+	case err != nil:
+		a.ordersAPI.storeFailed(w, "courier take order", err)
+	default:
+		writeJSON(w, http.StatusOK, forCourier(o))
+	}
+}

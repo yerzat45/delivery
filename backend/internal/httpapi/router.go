@@ -39,6 +39,7 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 	oa := &ordersAPI{store: orders.NewStore(pool), geocoder: deps.Geocoder}
 	ca := &couriersAPI{store: couriers.NewStore(pool)}
 	cma := &courierAppAPI{orders: oa.store, couriers: ca.store, ordersAPI: oa}
+	cla := &clientAppAPI{ordersAPI: oa}
 	cfg := newConfigAPI(deps.Map, deps.Geocoder)
 	if deps.Notifier != nil {
 		oa.store.OnStatus = deps.Notifier.Enqueue
@@ -47,6 +48,7 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 	aa := newAuthAPI(deps.Auth)
 	dispatcherOnly := deps.Auth.Middleware(authError, auth.RoleDispatcher)
 	courierOnly := deps.Auth.Middleware(authError, auth.RoleCourier)
+	clientOnly := deps.Auth.Middleware(authError, auth.RoleClient)
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -65,15 +67,17 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 		// Публично: здоровье, вход, отслеживание для получателя.
 		r.Get("/health", healthHandler(pool))
 		r.Post("/auth/login", aa.login)
+		r.Post("/auth/register", aa.register)
 		r.Get("/track/{code}", ta.get)
 
 		r.With(deps.Auth.Middleware(authError)).Get("/auth/me", aa.me)
+		// Проверка адреса в 2GIS — в формах диспетчера и клиента.
+		r.With(deps.Auth.Middleware(authError, auth.RoleDispatcher, auth.RoleClient)).Get("/geocode", oa.geocodeHandler)
 
 		// Диспетчерская.
 		r.Group(func(r chi.Router) {
 			r.Use(dispatcherOnly)
 			r.Get("/config", cfg.get)
-			r.Get("/geocode", oa.geocodeHandler)
 
 			r.Route("/orders", func(r chi.Router) {
 				r.Get("/", oa.list)
@@ -98,7 +102,18 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 			r.Use(courierOnly)
 			r.Get("/", cma.me)
 			r.Get("/orders", cma.list)
+			r.Get("/orders/available", cma.available)
+			r.Post("/orders/{id}/take", cma.take)
 			r.Post("/orders/{id}/status", cma.changeStatus)
+		})
+
+		// Раздел клиента: клиент — из токена, видит только свои заказы.
+		r.Route("/client", func(r chi.Router) {
+			r.Use(clientOnly)
+			r.Get("/orders", cla.list)
+			r.Post("/orders", cla.create)
+			r.Get("/orders/{id}/history", cla.history)
+			r.Post("/orders/{id}/status", cla.changeStatus)
 		})
 
 		r.NotFound(func(w http.ResponseWriter, r *http.Request) {

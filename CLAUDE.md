@@ -26,10 +26,11 @@ backend/
   internal/httpapi/   роутер chi и обработчики, отдача SPA (static.go); testenv_test.go — общий тестовый env с токеном
   migrations/         SQL-миграции goose (встраиваются в бинарник через embed)
 frontend/
-  src/router.tsx      маршруты: /, /login, /dispatcher, /dispatcher/couriers, /courier, /track/:code
+  src/router.tsx      маршруты: /, /login, /register, /dispatcher, /dispatcher/couriers, /courier, /client, /track/:code
   src/auth.ts         сессия (JWT в localStorage), RequireRole.tsx — защита разделов по роли
   src/pages/          страницы разделов (dispatcher/ — карта MapGL, форма, панель заявки, курьеры;
-                      CourierPage + courier/ — мобильная часть курьера)
+                      CourierPage + courier/ — мобильная часть курьера; ClientPage — заказы клиента,
+                      RegisterPage — регистрация клиента)
   src/api.ts          запросы к API
   public/             манифест PWA, sw.js (service worker), иконки
 docs/TZ.md            техническое задание и этапы
@@ -75,10 +76,16 @@ cd frontend && npm run build          # tsc + vite build
   `delivered`, `failed`, `cancelled` (соответствие русским названиям — в docs/TZ.md).
 - Каждая смена статуса пишется в `order_status_history`; статус меняется только через
   `orders.Store.ChangeStatus`, допустимые переходы — в `transitions` (`backend/internal/orders`).
-  Курьеру доступны только `courierTransitions` (через `StatusChange.AsCourier`).
-- Роли: `dispatcher` и `courier` (таблица `users`, у курьера `courier_id`). В роутере три группы: публичная
-  (`/health`, `POST /api/auth/login`, `/api/track/{код}`), диспетчер, курьер (`/api/courier/...`, курьер — из токена
-  `auth.FromContext`, не из пути). Новый маршрут кладите в группу нужной роли; `Deps.Auth` обязателен.
+  Курьеру доступны только `courierTransitions` (через `StatusChange.AsCourier`), клиенту — `clientTransitions`.
+- Роли: `dispatcher`, `courier` и `client` (таблица `users`, у курьера `courier_id`). Клиент регистрируется сам
+  (`POST /api/auth/register`, логин — телефон, без SMS), оформляет заказы (`orders.client_id`) и видит только свои.
+  В роутере группы: публичная (`/health`, `POST /api/auth/login`, `POST /api/auth/register`, `/api/track/{код}`),
+  диспетчер, курьер (`/api/courier/...`), клиент (`/api/client/...`); `/api/geocode` — диспетчеру и клиенту.
+  Курьер и клиент — из токена `auth.FromContext`, не из пути. Новый маршрут кладите в группу нужной роли;
+  `Deps.Auth` обязателен.
+- Курьер сам берёт свободный заказ (`created` без курьера): `POST /api/courier/orders/{id}/take` →
+  `ChangeStatus` с `AsCourier` и статусом `assigned` под блокировкой строки; занятый — `ErrAlreadyTaken` (409).
+  В списке свободных телефоны скрыты. Клиент может только отменить свой заказ до взятия (`clientTransitions`, `AsClient`).
 - Токен проверяется по базе на каждый запрос (отключённый курьер теряет доступ сразу). Логин курьера — его телефон,
   `couriers.Update` держит `users.login` в синхроне.
 - Тесты API с БД получают роутер и токен диспетчера через `newTestEnv` (`testenv_test.go`).

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router'
 import { useMutation } from '@tanstack/react-query'
 import { ApiError, login } from '../api'
 import { homeFor, useSession } from '../auth'
@@ -34,7 +34,7 @@ export function LoginPage() {
       <form className="card" onSubmit={submit}>
         <h1>Вход</h1>
         <label className="field">
-          <span>Логин или телефон курьера</span>
+          <span>Логин или телефон</span>
           <input
             name="login"
             autoComplete="username"
@@ -62,7 +62,9 @@ export function LoginPage() {
           {mutation.isPending ? 'Входим…' : 'Войти'}
         </button>
         <p className="muted">
-          <small>Курьеру пароль выдаёт диспетчер.</small>
+          <small>
+            Хотите оформить доставку? <Link to="/register">Зарегистрируйтесь</Link>. Курьеру пароль выдаёт диспетчер.
+          </small>
         </p>
       </form>
     </section>

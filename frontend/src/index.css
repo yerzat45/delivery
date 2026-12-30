@@ -555,6 +555,9 @@ a.btn {
 
 .courier-tabs button:last-child {
   border-radius: 0 6px 6px 0;
+}
+
+.courier-tabs button + button {
   border-left: none;
 }
 
@@ -632,6 +635,49 @@ a.btn {
 
 .closed-list li:last-child {
   border-bottom: none;
+}
+
+/* Клиент */
+
+.client-app {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.client-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.client-head h1 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.client-card {
+  border-left-width: 4px;
+}
+
+.status-border-delivered { border-left-color: #1a7f37; }
+.status-border-failed,
+.status-border-cancelled { border-left-color: #cf222e; }
+
+.client-route {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  margin-bottom: 0.4rem;
+}
+
+.client-actions {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 0.5rem;
 }
 
 /* Отслеживание */

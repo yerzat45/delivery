@@ -48,24 +48,36 @@ var transitions = map[string][]string{
 }
 
 // courierTransitions — переходы, доступные самому курьеру с телефона.
+// created → assigned — курьер сам берёт свободный заказ (см. ChangeStatus).
 var courierTransitions = map[string][]string{
+	StatusCreated:   {StatusAssigned},
 	StatusAssigned:  {StatusPickedUp},
 	StatusPickedUp:  {StatusInTransit, StatusFailed},
 	StatusInTransit: {StatusDelivered, StatusFailed},
 }
 
-// CourierNextStatuses — статусы, в которые курьер может перевести свою заявку.
-func CourierNextStatuses(from string) []string {
-	return append([]string{}, courierTransitions[from]...)
+// clientTransitions — клиент может отменить свой заказ, пока его не взял курьер.
+var clientTransitions = map[string][]string{
+	StatusCreated: {StatusCancelled},
 }
 
-func canCourierTransition(from, to string) bool {
-	for _, s := range courierTransitions[from] {
+// ClientNextStatuses — статусы, в которые клиент может перевести свой заказ.
+func ClientNextStatuses(from string) []string {
+	return append([]string{}, clientTransitions[from]...)
+}
+
+func allowed(m map[string][]string, from, to string) bool {
+	for _, s := range m[from] {
 		if s == to {
 			return true
 		}
 	}
 	return false
+}
+
+// CourierNextStatuses — статусы, в которые курьер может перевести свою заявку.
+func CourierNextStatuses(from string) []string {
+	return append([]string{}, courierTransitions[from]...)
 }
 
 // NextStatuses возвращает статусы, в которые можно перевести заявку.
@@ -74,12 +86,7 @@ func NextStatuses(from string) []string {
 }
 
 func CanTransition(from, to string) bool {
-	for _, s := range transitions[from] {
-		if s == to {
-			return true
-		}
-	}
-	return false
+	return allowed(transitions, from, to)
 }
 
 // IsFinal — заявка закрыта, менять её нельзя.
@@ -95,6 +102,8 @@ var (
 	ErrCourierNotFound   = errors.New("courier not found")
 	ErrCourierInactive   = errors.New("courier is inactive")
 	ErrReasonRequired    = errors.New("reason is required")
+	// ErrAlreadyTaken — заказ уже взял другой курьер (или его назначил диспетчер).
+	ErrAlreadyTaken = errors.New("order is already taken")
 )
 
 type Order struct {
@@ -114,11 +123,14 @@ type Order struct {
 	DeliveryLat     *float64 `json:"delivery_lat"`
 	DeliveryLon     *float64 `json:"delivery_lon"`
 
-	Comment     string    `json:"comment"`
-	CourierID   *int64    `json:"courier_id"`
-	CourierName *string   `json:"courier_name"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	Comment     string  `json:"comment"`
+	CourierID   *int64  `json:"courier_id"`
+	CourierName *string `json:"courier_name"`
+	// ClientID — клиент, оформивший заказ сам; nil — заказ создал диспетчер.
+	ClientID   *int64    `json:"client_id"`
+	ClientName *string   `json:"client_name"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 
 	// NextStatuses — допустимые следующие статусы (для интерфейса).
 	NextStatuses []string `json:"next_statuses"`
@@ -137,6 +149,8 @@ type Fields struct {
 	DeliveryLat     float64
 	DeliveryLon     float64
 	Comment         string
+	// ClientID — клиент, оформляющий заказ сам (только при создании).
+	ClientID *int64
 }
 
 // HistoryEntry — запись истории статусов.
@@ -164,15 +178,15 @@ func NewStore(pool *pgxpool.Pool) *Store {
 const selectOrder = `SELECT o.id, o.tracking_code, o.status,
 	o.sender_name, o.sender_phone, o.pickup_address, o.pickup_lat, o.pickup_lon,
 	o.recipient_name, o.recipient_phone, o.delivery_address, o.delivery_lat, o.delivery_lon,
-	o.comment, o.courier_id, c.full_name, o.created_at, o.updated_at
-	FROM orders o LEFT JOIN couriers c ON c.id = o.courier_id`
+	o.comment, o.courier_id, c.full_name, o.client_id, u.full_name, o.created_at, o.updated_at
+	FROM orders o LEFT JOIN couriers c ON c.id = o.courier_id LEFT JOIN users u ON u.id = o.client_id`
 
 func scan(row pgx.Row) (Order, error) {
 	var o Order
 	err := row.Scan(&o.ID, &o.TrackingCode, &o.Status,
 		&o.SenderName, &o.SenderPhone, &o.PickupAddress, &o.PickupLat, &o.PickupLon,
 		&o.RecipientName, &o.RecipientPhone, &o.DeliveryAddress, &o.DeliveryLat, &o.DeliveryLon,
-		&o.Comment, &o.CourierID, &o.CourierName, &o.CreatedAt, &o.UpdatedAt)
+		&o.Comment, &o.CourierID, &o.CourierName, &o.ClientID, &o.ClientName, &o.CreatedAt, &o.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Order{}, ErrNotFound
 	}
@@ -213,13 +227,13 @@ func (s *Store) create(ctx context.Context, f Fields, code string) (Order, error
 		INSERT INTO orders (tracking_code, status,
 			sender_name, sender_phone, pickup_address, pickup_lat, pickup_lon,
 			recipient_name, recipient_phone, delivery_address, delivery_lat, delivery_lon,
-			comment)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			comment, client_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		RETURNING id`,
 		code, StatusCreated,
 		f.SenderName, f.SenderPhone, f.PickupAddress, f.PickupLat, f.PickupLon,
 		f.RecipientName, f.RecipientPhone, f.DeliveryAddress, f.DeliveryLat, f.DeliveryLon,
-		f.Comment).Scan(&id)
+		f.Comment, f.ClientID).Scan(&id)
 	if err != nil {
 		return Order{}, fmt.Errorf("insert order: %w", err)
 	}
@@ -290,7 +304,12 @@ type StatusChange struct {
 	Comment   string
 	// AsCourier — статус меняет сам курьер: заявка должна быть на нём,
 	// доступны только courierTransitions, для failed нужна причина в Comment.
+	// Переход в assigned — курьер берёт свободный заказ себе: заказ должен быть в created
+	// без курьера, иначе ErrAlreadyTaken. Строка заказа блокируется, поэтому из двух
+	// одновременных попыток взять заказ успешна только одна.
 	AsCourier *int64
+	// AsClient — статус меняет клиент: только свой заказ и только clientTransitions.
+	AsClient *int64
 }
 
 // ChangeStatus переводит заявку в новый статус и пишет запись в историю.
@@ -303,15 +322,26 @@ func (s *Store) ChangeStatus(ctx context.Context, id int64, ch StatusChange) (Or
 	defer tx.Rollback(ctx)
 
 	var from string
-	var orderCourier *int64
-	err = tx.QueryRow(ctx, `SELECT status, courier_id FROM orders WHERE id = $1 FOR UPDATE`, id).Scan(&from, &orderCourier)
+	var orderCourier, orderClient *int64
+	err = tx.QueryRow(ctx, `SELECT status, courier_id, client_id FROM orders WHERE id = $1 FOR UPDATE`, id).
+		Scan(&from, &orderCourier, &orderClient)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Order{}, ErrNotFound
 	}
 	if err != nil {
 		return Order{}, err
 	}
-	if ch.AsCourier != nil {
+	switch {
+	case ch.AsCourier != nil && ch.Status == StatusAssigned:
+		// Курьер берёт заказ: только свободный.
+		if from != StatusCreated || orderCourier != nil {
+			if from == StatusCancelled {
+				return Order{}, ErrFinal
+			}
+			return Order{}, ErrAlreadyTaken
+		}
+		ch.CourierID = ch.AsCourier
+	case ch.AsCourier != nil:
 		// Чужая заявка для курьера не существует.
 		if orderCourier == nil || *orderCourier != *ch.AsCourier {
 			return Order{}, ErrNotFound
@@ -319,11 +349,17 @@ func (s *Store) ChangeStatus(ctx context.Context, id int64, ch StatusChange) (Or
 		if ch.Status == StatusFailed && ch.Comment == "" {
 			return Order{}, ErrReasonRequired
 		}
+	case ch.AsClient != nil:
+		if orderClient == nil || *orderClient != *ch.AsClient {
+			return Order{}, ErrNotFound
+		}
 	}
 	if IsFinal(from) {
 		return Order{}, ErrFinal
 	}
-	if !CanTransition(from, ch.Status) || (ch.AsCourier != nil && !canCourierTransition(from, ch.Status)) {
+	if !CanTransition(from, ch.Status) ||
+		(ch.AsCourier != nil && !allowed(courierTransitions, from, ch.Status)) ||
+		(ch.AsClient != nil && !allowed(clientTransitions, from, ch.Status)) {
 		return Order{}, ErrInvalidTransition
 	}
 
@@ -389,6 +425,9 @@ func lockStatus(ctx context.Context, tx pgx.Tx, id int64) (string, error) {
 type ListFilter struct {
 	Status    string
 	CourierID int64
+	ClientID  int64
+	// Available — свободные заказы: в статусе created и без курьера.
+	Available bool
 	// Active — только незакрытые заявки (не delivered, failed, cancelled).
 	Active bool
 	// Closed — только закрытые заявки.
@@ -403,8 +442,12 @@ func (s *Store) List(ctx context.Context, f ListFilter) ([]Order, error) {
 		  AND ($2 = 0 OR o.courier_id = $2)
 		  AND (NOT $3 OR o.status NOT IN ('delivered', 'failed', 'cancelled'))
 		  AND (NOT $4 OR o.status IN ('delivered', 'failed', 'cancelled'))
-		ORDER BY CASE WHEN $4 THEN o.updated_at ELSE o.created_at END DESC, o.id DESC
-		LIMIT $5`, f.Status, f.CourierID, f.Active, f.Closed, f.Limit)
+		  AND ($6 = 0 OR o.client_id = $6)
+		  AND (NOT $7 OR (o.status = 'created' AND o.courier_id IS NULL))
+		ORDER BY
+		  CASE WHEN $7 THEN o.created_at END ASC,
+		  CASE WHEN $4 THEN o.updated_at ELSE o.created_at END DESC, o.id DESC
+		LIMIT $5`, f.Status, f.CourierID, f.Active, f.Closed, f.Limit, f.ClientID, f.Available)
 	if err != nil {
 		return nil, err
 	}

@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react'
 // Сессия: JWT и пользователь хранятся в localStorage, чтобы PWA курьера не просила входить
 // при каждом открытии. Токен отправляется в заголовке Authorization (см. api.ts).
 
-export type Role = 'dispatcher' | 'courier'
+export type Role = 'dispatcher' | 'courier' | 'client'
 
 export type User = {
   id: number
@@ -68,5 +68,7 @@ export function useSession(): Session | null {
 
 /** Куда вести пользователя после входа. */
 export function homeFor(role: Role): string {
-  return role === 'courier' ? '/courier' : '/dispatcher'
+  if (role === 'courier') return '/courier'
+  if (role === 'client') return '/client'
+  return '/dispatcher'
 }

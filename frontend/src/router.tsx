@@ -8,6 +8,8 @@ import { CourierPage } from './pages/CourierPage'
 import { DispatcherLayout } from './pages/dispatcher/DispatcherLayout'
 import { CouriersPage } from './pages/dispatcher/CouriersPage'
 import { TrackPage } from './pages/TrackPage'
+import { RegisterPage } from './pages/RegisterPage'
+import { ClientPage } from './pages/ClientPage'
 
 export const router = createBrowserRouter([
   {
@@ -15,6 +17,15 @@ export const router = createBrowserRouter([
     children: [
       { path: '/', element: <HomePage /> },
       { path: '/login', element: <LoginPage /> },
+      { path: '/register', element: <RegisterPage /> },
+      {
+        path: '/client',
+        element: (
+          <RequireRole role="client">
+            <ClientPage />
+          </RequireRole>
+        ),
+      },
       {
         path: '/dispatcher',
         element: (

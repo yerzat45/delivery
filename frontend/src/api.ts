@@ -50,6 +50,15 @@ export async function login(loginName: string, password: string): Promise<User> 
   return r.user
 }
 
+export type Registration = { full_name: string; phone: string; password: string }
+
+/** Регистрация клиента: сразу входит. */
+export async function register(r: Registration): Promise<User> {
+  const res = await request<LoginResponse>('/api/auth/register', { method: 'POST', body: JSON.stringify(r) })
+  setSession({ token: res.token, expiresAt: res.expires_at, user: res.user })
+  return res.user
+}
+
 export function logout() {
   setSession(null)
 }
@@ -94,6 +103,9 @@ export type Order = {
   comment: string
   courier_id: number | null
   courier_name: string | null
+  /** Клиент, оформивший заказ сам; null — заказ создал диспетчер. */
+  client_id: number | null
+  client_name: string | null
   created_at: string
   updated_at: string
   next_statuses: OrderStatus[]
@@ -205,10 +217,44 @@ export async function fetchCourierOrders(closed = false): Promise<Order[]> {
   return body.items
 }
 
+/** Свободные заказы: созданные и ни на кого не назначенные (без телефонов). */
+export async function fetchAvailableOrders(): Promise<Order[]> {
+  const body = await request<{ items: Order[] }>('/api/courier/orders/available')
+  return body.items
+}
+
+/** Взять свободный заказ себе; 409 — его уже взял другой курьер. */
+export function takeOrder(orderId: number): Promise<Order> {
+  return request<Order>(`/api/courier/orders/${orderId}/take`, { method: 'POST' })
+}
+
 export function courierChangeStatus(orderId: number, change: { status: OrderStatus; comment?: string }): Promise<Order> {
   return request<Order>(`/api/courier/orders/${orderId}/status`, {
     method: 'POST',
     body: JSON.stringify(change),
+  })
+}
+
+// Раздел клиента: клиент определяется по токену и видит только свои заказы.
+
+export async function fetchClientOrders(): Promise<Order[]> {
+  const body = await request<{ items: Order[] }>('/api/client/orders')
+  return body.items
+}
+
+export function createClientOrder(order: OrderFields): Promise<Order> {
+  return request<Order>('/api/client/orders', { method: 'POST', body: JSON.stringify(order) })
+}
+
+export async function fetchClientHistory(id: number): Promise<HistoryEntry[]> {
+  const body = await request<{ items: HistoryEntry[] }>(`/api/client/orders/${id}/history`)
+  return body.items
+}
+
+export function cancelClientOrder(id: number): Promise<Order> {
+  return request<Order>(`/api/client/orders/${id}/status`, {
+    method: 'POST',
+    body: JSON.stringify({ status: 'cancelled' }),
   })
 }
 

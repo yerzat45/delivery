@@ -103,6 +103,8 @@ export function OrderPanel({ order, onEdit, onClose }: Props) {
             <dd className="comment">{order.comment}</dd>
           </>
         )}
+        <dt>Оформил</dt>
+        <dd>{order.client_name ? `клиент ${order.client_name}` : 'диспетчер'}</dd>
         <dt>Курьер</dt>
         <dd>{order.courier_name ?? <span className="muted">не назначен</span>}</dd>
       </dl>

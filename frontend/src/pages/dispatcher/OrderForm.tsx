@@ -30,15 +30,21 @@ type Props = {
   order?: Order
   onSaved: (order: Order) => void
   onCancel?: () => void
+  /** Как создать заказ (по умолчанию — от имени диспетчера). */
+  create?: (f: OrderFields) => Promise<Order>
+  /** Начальные значения новой заявки (например, отправитель — сам клиент). */
+  initial?: Partial<OrderFields>
+  title?: string
+  submitLabel?: string
 }
 
-export function OrderForm({ order, onSaved, onCancel }: Props) {
+export function OrderForm({ order, onSaved, onCancel, create = createOrder, initial, title, submitLabel }: Props) {
   const queryClient = useQueryClient()
-  const [form, setForm] = useState<OrderFields>(order ? fieldsOf(order) : empty)
+  const [form, setForm] = useState<OrderFields>(order ? fieldsOf(order) : { ...empty, ...initial })
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
 
   const mutation = useMutation({
-    mutationFn: (f: OrderFields) => (order ? updateOrder(order.id, f) : createOrder(f)),
+    mutationFn: (f: OrderFields) => (order ? updateOrder(order.id, f) : create(f)),
     onSuccess: (saved) => {
       setFieldErrors({})
       queryClient.invalidateQueries({ queryKey: ['orders'] })
@@ -76,7 +82,7 @@ export function OrderForm({ order, onSaved, onCancel }: Props) {
 
   return (
     <form className="card order-form" onSubmit={submit}>
-      <h2>{order ? `Заявка №${order.id}: редактирование` : 'Новая заявка'}</h2>
+      <h2>{order ? `Заявка №${order.id}: редактирование` : (title ?? 'Новая заявка')}</h2>
       <fieldset>
         <legend>Отправитель</legend>
         {text('sender_name', 'Имя или организация')}
@@ -109,7 +115,7 @@ export function OrderForm({ order, onSaved, onCancel }: Props) {
 
       <div className="form-actions">
         <button type="submit" className="primary" disabled={mutation.isPending}>
-          {mutation.isPending ? 'Сохраняем…' : order ? 'Сохранить' : 'Создать заявку'}
+          {mutation.isPending ? 'Сохраняем…' : order ? 'Сохранить' : (submitLabel ?? 'Создать заявку')}
         </button>
         {onCancel && (
           <button type="button" onClick={onCancel}>
