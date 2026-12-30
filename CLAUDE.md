@@ -39,9 +39,13 @@ Dockerfile            образ: frontend + API в одном бинарник�
 deploy/               docker-compose для сервера (postgres, app, Caddy с HTTPS), .env.example
 .github/workflows/    CI: gofmt, vet, тесты с PostgreSQL, сборка frontend и образа
 docker-compose.yml    PostgreSQL для локальной разработки
+dev.ps1, package.json `npm run dev` в корне: всё для локальной разработки одной командой (Windows)
 ```
 
 ## Запуск
+
+`npm run dev` в корне (Windows) — `dev.ps1`: база, переменные из `deploy/.env.local` (не выводить его содержимое),
+API на 127.0.0.1:8080 и Vite с `--host` на :5173; Ctrl+C останавливает оба. Вручную:
 
 ```sh
 docker compose up -d --wait          # PostgreSQL на localhost:5433

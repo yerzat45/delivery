@@ -12,6 +12,19 @@
 
 ## Запуск
 
+На Windows всё сразу — одной командой из корня репозитория:
+
+```sh
+npm run dev
+```
+
+Скрипт `dev.ps1` поднимает базу (и Docker Desktop, если он не запущен), берёт переменные из
+`deploy/.env.local` (ключи 2GIS, `ADMIN_LOGIN`/`ADMIN_PASSWORD` и др., см. `deploy/.env.example`;
+в git не попадает), запускает API и frontend и печатает адреса: `http://localhost:5173` на ПК и
+`http://<IP-в-сети>:5173` для телефона в той же Wi-Fi. Ctrl+C останавливает API и frontend, база остаётся.
+
+Вручную, по шагам:
+
 1. База данных (PostgreSQL 17 на `localhost:5433`):
 
    ```sh

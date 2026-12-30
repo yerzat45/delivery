@@ -1,0 +1,7 @@
+{
+  "name": "tms",
+  "private": true,
+  "scripts": {
+    "dev": "powershell -NoProfile -ExecutionPolicy Bypass -File dev.ps1"
+  }
+}
