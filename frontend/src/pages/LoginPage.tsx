@@ -43,7 +43,8 @@ export function LoginPage() {
             inputMode="text"
             autoComplete="username"
             autoCapitalize="none"
-            placeholder="+7 700 123 4567"
+            spellCheck={false}
+            placeholder="ivan или +7 700 123 4567"
             value={form.login}
             onChange={(login) => setForm({ ...form, login })}
             autoFocus
@@ -69,7 +70,7 @@ export function LoginPage() {
         </button>
         <p className="muted">
           <small>
-            Хотите оформить доставку? <Link to="/register">Зарегистрируйтесь</Link>. Курьеру пароль выдаёт диспетчер.
+            Хотите оформить доставку? <Link to="/register">Зарегистрируйтесь</Link>. Курьеру логин и пароль выдаёт диспетчер.
           </small>
         </p>
       </form>

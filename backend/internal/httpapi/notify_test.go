@@ -52,7 +52,7 @@ func TestNotificationsAndTracking(t *testing.T) {
 	}
 
 	var c couriers.Courier
-	do("POST", "/api/couriers", map[string]string{"full_name": "Ерлан Сапаров", "phone": fmt.Sprintf("+7704%07d", time.Now().UnixNano()%10_000_000)}, &c)
+	do("POST", "/api/couriers", map[string]string{"full_name": "Ерлан Сапаров", "phone": fmt.Sprintf("+7704%07d", time.Now().UnixNano()%10_000_000), "login": fmt.Sprintf("notify%d", time.Now().UnixNano())}, &c)
 	defer pool.Exec(ctx, `DELETE FROM couriers WHERE id = $1`, c.ID)
 	var o orders.Order
 	do("POST", "/api/orders", orderRequest{

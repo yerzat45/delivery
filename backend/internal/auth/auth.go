@@ -93,10 +93,12 @@ func scanUser(row pgx.Row) (User, string, error) {
 	return u, hash, err
 }
 
-// Login проверяет логин и пароль и выдаёт токен.
+// Login проверяет логин и пароль и выдаёт токен. Курьер входит по телефону (users.login) или по логину
+// (couriers.login); если логин курьера совпал с чьим-то users.login, выигрывает users.login.
 func (s *Service) Login(ctx context.Context, login, password string) (User, string, time.Time, error) {
 	login = NormalizeLogin(login)
-	u, hash, err := scanUser(s.pool.QueryRow(ctx, activeUserSQL+` AND u.login = $1`, login))
+	u, hash, err := scanUser(s.pool.QueryRow(ctx, activeUserSQL+` AND (u.login = $1 OR c.login = $1)
+		ORDER BY (u.login = $1) DESC LIMIT 1`, login))
 	if errors.Is(err, pgx.ErrNoRows) {
 		_ = bcrypt.CompareHashAndPassword(dummyHash, []byte(password))
 		return User{}, "", time.Time{}, ErrInvalidCredentials
@@ -162,7 +164,7 @@ func (s *Service) Verify(ctx context.Context, token string) (User, error) {
 	return u, nil
 }
 
-// NormalizeLogin: телефон приводится к виду +77001234567 (так хранится логин курьера),
+// NormalizeLogin: телефон приводится к виду +77001234567 (так он хранится в users.login),
 // остальное — к нижнему регистру без пробелов по краям.
 func NormalizeLogin(login string) string {
 	login = strings.TrimSpace(login)
@@ -206,7 +208,8 @@ func (s *Service) EnsureDispatcher(ctx context.Context, login, password, fullNam
 	return tag.RowsAffected() == 1, nil
 }
 
-// SetCourierPassword создаёт или обновляет учётную запись курьера: логин — телефон курьера.
+// SetCourierPassword создаёт или обновляет учётную запись курьера: users.login — его телефон,
+// логин из couriers.login проверяется при входе отдельно.
 func (s *Service) SetCourierPassword(ctx context.Context, courierID int64, password string) error {
 	hash, err := HashPassword(password)
 	if err != nil {

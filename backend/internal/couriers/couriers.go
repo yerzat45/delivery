@@ -14,6 +14,7 @@ import (
 var (
 	ErrNotFound       = errors.New("courier not found")
 	ErrPhoneTaken     = errors.New("phone is already used")
+	ErrLoginTaken     = errors.New("login is already used")
 	ErrHasActiveOrder = errors.New("courier has active orders")
 )
 
@@ -21,6 +22,8 @@ type Courier struct {
 	ID       int64  `json:"id"`
 	FullName string `json:"full_name"`
 	Phone    string `json:"phone"`
+	// Login — логин для входа в дополнение к телефону; пустой у курьеров, заведённых до появления логинов.
+	Login    string `json:"login"`
 	IsActive bool   `json:"is_active"`
 	// ActiveOrders — сколько незакрытых заявок сейчас на курьере.
 	ActiveOrders int `json:"active_orders"`
@@ -38,7 +41,7 @@ func NewStore(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
 }
 
-const selectCourier = `SELECT c.id, c.full_name, c.phone, c.is_active,
+const selectCourier = `SELECT c.id, c.full_name, c.phone, COALESCE(c.login, ''), c.is_active,
 	(SELECT count(*) FROM orders o WHERE o.courier_id = c.id
 		AND o.status IN ('assigned', 'picked_up', 'in_transit')),
 	EXISTS (SELECT 1 FROM users u WHERE u.courier_id = c.id AND u.is_active),
@@ -47,16 +50,38 @@ const selectCourier = `SELECT c.id, c.full_name, c.phone, c.is_active,
 
 func scan(row pgx.Row) (Courier, error) {
 	var c Courier
-	err := row.Scan(&c.ID, &c.FullName, &c.Phone, &c.IsActive, &c.ActiveOrders, &c.HasAccount, &c.CreatedAt, &c.UpdatedAt)
+	err := row.Scan(&c.ID, &c.FullName, &c.Phone, &c.Login, &c.IsActive, &c.ActiveOrders, &c.HasAccount, &c.CreatedAt, &c.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Courier{}, ErrNotFound
 	}
 	return c, err
 }
 
-func isPhoneTaken(err error) bool {
+// takenError переводит нарушение уникальности в ErrPhoneTaken или ErrLoginTaken, остальное — как есть.
+func takenError(err error) error {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "couriers_phone_key"
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		switch pgErr.ConstraintName {
+		case "couriers_phone_key":
+			return ErrPhoneTaken
+		case "couriers_login_key":
+			return ErrLoginTaken
+		}
+	}
+	return err
+}
+
+// checkLoginFree: логин курьера не должен совпадать с логином диспетчера
+// (между курьерами уникальность держит couriers_login_key).
+func checkLoginFree(ctx context.Context, tx pgx.Tx, login string) error {
+	var used bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE login = $1)`, login).Scan(&used); err != nil {
+		return err
+	}
+	if used {
+		return ErrLoginTaken
+	}
+	return nil
 }
 
 // List возвращает курьеров по имени; activeOnly — только работающих.
@@ -84,14 +109,23 @@ func (s *Store) Get(ctx context.Context, id int64) (Courier, error) {
 	return scan(s.pool.QueryRow(ctx, selectCourier+` WHERE c.id = $1`, id))
 }
 
-func (s *Store) Create(ctx context.Context, fullName, phone string) (Courier, error) {
-	var id int64
-	err := s.pool.QueryRow(ctx,
-		`INSERT INTO couriers (full_name, phone) VALUES ($1, $2) RETURNING id`, fullName, phone).Scan(&id)
-	if isPhoneTaken(err) {
-		return Courier{}, ErrPhoneTaken
-	}
+func (s *Store) Create(ctx context.Context, fullName, phone, login string) (Courier, error) {
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		return Courier{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	if err := checkLoginFree(ctx, tx, login); err != nil {
+		return Courier{}, err
+	}
+	var id int64
+	err = tx.QueryRow(ctx, `INSERT INTO couriers (full_name, phone, login) VALUES ($1, $2, $3) RETURNING id`,
+		fullName, phone, login).Scan(&id)
+	if err != nil {
+		return Courier{}, takenError(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return Courier{}, err
 	}
 	return s.Get(ctx, id)
@@ -102,6 +136,7 @@ func (s *Store) Create(ctx context.Context, fullName, phone string) (Courier, er
 type Update struct {
 	FullName *string
 	Phone    *string
+	Login    *string
 	IsActive *bool
 }
 
@@ -130,19 +165,23 @@ func (s *Store) Update(ctx context.Context, id int64, u Update) (Courier, error)
 		}
 	}
 
+	if u.Login != nil {
+		if err := checkLoginFree(ctx, tx, *u.Login); err != nil {
+			return Courier{}, err
+		}
+	}
+
 	_, err = tx.Exec(ctx, `UPDATE couriers SET
 			full_name = COALESCE($2, full_name),
 			phone = COALESCE($3, phone),
 			is_active = COALESCE($4, is_active),
+			login = COALESCE($5, login),
 			updated_at = now()
-		WHERE id = $1`, id, u.FullName, u.Phone, u.IsActive)
-	if isPhoneTaken(err) {
-		return Courier{}, ErrPhoneTaken
-	}
+		WHERE id = $1`, id, u.FullName, u.Phone, u.IsActive, u.Login)
 	if err != nil {
-		return Courier{}, err
+		return Courier{}, takenError(err)
 	}
-	// Логин курьера — его телефон: меняем вместе с телефоном.
+	// users.login курьера — его телефон: меняем вместе с телефоном.
 	if u.Phone != nil {
 		_, err = tx.Exec(ctx, `UPDATE users SET login = $2, updated_at = now() WHERE courier_id = $1`, id, *u.Phone)
 		var pgErr *pgconn.PgError

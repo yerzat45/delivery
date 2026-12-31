@@ -43,15 +43,15 @@ func TestOrderLifecycle(t *testing.T) {
 	// Курьеры.
 	phone := fmt.Sprintf("+7700%07d", time.Now().UnixNano()%10_000_000)
 	var c1, c2 couriers.Courier
-	if code := do("POST", "/api/couriers", map[string]string{"full_name": "Ерлан", "phone": phone}, &c1); code != 201 {
+	if code := do("POST", "/api/couriers", map[string]string{"full_name": "Ерлан", "phone": phone, "login": "erlan" + phone[5:]}, &c1); code != 201 {
 		t.Fatalf("create courier: %d", code)
 	}
 	defer pool.Exec(ctx, `DELETE FROM couriers WHERE id = $1`, c1.ID)
-	if code := do("POST", "/api/couriers", map[string]string{"full_name": "Дубль", "phone": phone}, nil); code != 422 {
+	if code := do("POST", "/api/couriers", map[string]string{"full_name": "Дубль", "phone": phone, "login": "double" + phone[5:]}, nil); code != 422 {
 		t.Fatalf("duplicate phone: %d", code)
 	}
 	phone2 := "+7701" + phone[5:]
-	do("POST", "/api/couriers", map[string]string{"full_name": "Сауле", "phone": phone2}, &c2)
+	do("POST", "/api/couriers", map[string]string{"full_name": "Сауле", "phone": phone2, "login": "saule" + phone[5:]}, &c2)
 	defer pool.Exec(ctx, `DELETE FROM couriers WHERE id = $1`, c2.ID)
 
 	// Заявка.

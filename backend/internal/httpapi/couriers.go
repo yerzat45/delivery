@@ -4,6 +4,8 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"strings"
 
 	"github.com/yerzat45/delivery/backend/internal/couriers"
 )
@@ -24,7 +26,21 @@ func (a *couriersAPI) list(w http.ResponseWriter, r *http.Request) {
 type courierRequest struct {
 	FullName *string `json:"full_name"`
 	Phone    *string `json:"phone"`
+	Login    *string `json:"login"`
 	IsActive *bool   `json:"is_active"`
+}
+
+// courierLoginRe повторяет couriers_login_check. Первая — буква, чтобы логин не путался с телефоном.
+var courierLoginRe = regexp.MustCompile(`^[a-z][a-z0-9._-]{2,31}$`)
+
+func (fe fieldErrors) courierLogin(field, v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		fe[field] = "Обязательное поле"
+	} else if !courierLoginRe.MatchString(v) {
+		fe[field] = "От 3 до 32 символов: латинские буквы, цифры, точка, дефис, подчёркивание; первая — буква"
+	}
+	return v
 }
 
 func (a *couriersAPI) create(w http.ResponseWriter, r *http.Request) {
@@ -35,11 +51,12 @@ func (a *couriersAPI) create(w http.ResponseWriter, r *http.Request) {
 	fe := fieldErrors{}
 	name := fe.text("full_name", deref(req.FullName), maxNameLen, true)
 	phone := fe.phone("phone", deref(req.Phone))
+	login := fe.courierLogin("login", deref(req.Login))
 	if len(fe) > 0 {
 		writeError(w, http.StatusUnprocessableEntity, "Проверьте поля курьера", fe)
 		return
 	}
-	c, err := a.store.Create(r.Context(), name, phone)
+	c, err := a.store.Create(r.Context(), name, phone, login)
 	if err != nil {
 		a.storeFailed(w, "create courier", err)
 		return
@@ -67,6 +84,10 @@ func (a *couriersAPI) update(w http.ResponseWriter, r *http.Request) {
 		v := fe.phone("phone", *req.Phone)
 		u.Phone = &v
 	}
+	if req.Login != nil {
+		v := fe.courierLogin("login", *req.Login)
+		u.Login = &v
+	}
 	if len(fe) > 0 {
 		writeError(w, http.StatusUnprocessableEntity, "Проверьте поля курьера", fe)
 		return
@@ -85,6 +106,8 @@ func (a *couriersAPI) storeFailed(w http.ResponseWriter, op string, err error) {
 		writeError(w, http.StatusNotFound, "Курьер не найден", nil)
 	case errors.Is(err, couriers.ErrPhoneTaken):
 		writeError(w, http.StatusUnprocessableEntity, "Курьер с таким телефоном уже есть", map[string]string{"phone": "Телефон уже занят"})
+	case errors.Is(err, couriers.ErrLoginTaken):
+		writeError(w, http.StatusUnprocessableEntity, "Такой логин уже занят", map[string]string{"login": "Логин уже занят"})
 	case errors.Is(err, couriers.ErrHasActiveOrder):
 		writeError(w, http.StatusConflict, "У курьера есть незакрытые заявки — сначала переназначьте их", nil)
 	default:

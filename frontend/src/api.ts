@@ -176,6 +176,8 @@ export type Courier = {
   id: number
   full_name: string
   phone: string
+  /** Логин для входа; пустой у курьеров, заведённых до появления логинов. */
+  login: string
   is_active: boolean
   active_orders: number
   has_account: boolean
@@ -188,13 +190,15 @@ export async function fetchCouriers(activeOnly = false): Promise<Courier[]> {
   return body.items
 }
 
-export function createCourier(c: { full_name: string; phone: string }): Promise<Courier> {
+export type CourierFields = Pick<Courier, 'full_name' | 'phone' | 'login'>
+
+export function createCourier(c: CourierFields): Promise<Courier> {
   return request<Courier>('/api/couriers', { method: 'POST', body: JSON.stringify(c) })
 }
 
 export function updateCourier(
   id: number,
-  c: Partial<Pick<Courier, 'full_name' | 'phone' | 'is_active'>>,
+  c: Partial<CourierFields & Pick<Courier, 'is_active'>>,
 ): Promise<Courier> {
   return request<Courier>(`/api/couriers/${id}`, { method: 'PATCH', body: JSON.stringify(c) })
 }

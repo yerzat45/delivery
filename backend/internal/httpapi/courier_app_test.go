@@ -40,8 +40,8 @@ func TestCourierApp(t *testing.T) {
 
 	suffix := fmt.Sprintf("%07d", time.Now().UnixNano()%10_000_000)
 	var me, other couriers.Courier
-	do("POST", "/api/couriers", map[string]string{"full_name": "Я", "phone": "+7702" + suffix}, &me)
-	do("POST", "/api/couriers", map[string]string{"full_name": "Другой", "phone": "+7703" + suffix}, &other)
+	do("POST", "/api/couriers", map[string]string{"full_name": "Я", "phone": "+7702" + suffix, "login": "me" + suffix}, &me)
+	do("POST", "/api/couriers", map[string]string{"full_name": "Другой", "phone": "+7703" + suffix, "login": "other" + suffix}, &other)
 	defer pool.Exec(ctx, `DELETE FROM couriers WHERE id = ANY($1)`, []int64{me.ID, other.ID})
 
 	req := orderRequest{

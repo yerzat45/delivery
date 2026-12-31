@@ -125,8 +125,8 @@ func TestClientAndTake(t *testing.T) {
 
 	// Два курьера с учётными записями.
 	var c1, c2 couriers.Courier
-	do("POST", "/api/couriers", map[string]string{"full_name": "Курьер Один", "phone": "+7707" + suffix}, &c1)
-	do("POST", "/api/couriers", map[string]string{"full_name": "Курьер Два", "phone": "+7708" + suffix}, &c2)
+	do("POST", "/api/couriers", map[string]string{"full_name": "Курьер Один", "phone": "+7707" + suffix, "login": "one" + suffix}, &c1)
+	do("POST", "/api/couriers", map[string]string{"full_name": "Курьер Два", "phone": "+7708" + suffix, "login": "two" + suffix}, &c2)
 	defer pool.Exec(ctx, `DELETE FROM couriers WHERE id = ANY($1)`, []int64{c1.ID, c2.ID})
 	tokens := make([]string, 2)
 	for i, c := range []couriers.Courier{c1, c2} {
