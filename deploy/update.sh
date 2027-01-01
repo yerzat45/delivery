@@ -47,7 +47,13 @@ main() {
 	fi
 
 	docker compose pull --quiet app
-	docker compose up -d --remove-orphans
+	# Caddy обновляем, только если его уже запустили вручную (первый запуск — после того,
+	# как домен указывает на сервер, иначе Let's Encrypt отклонит выпуск сертификата).
+	local services=(app)
+	if [ -n "$(docker compose ps -aq caddy)" ]; then
+		services+=(caddy)
+	fi
+	docker compose up -d --remove-orphans "${services[@]}"
 	if [ -n "$token" ]; then docker logout ghcr.io >/dev/null; fi
 
 	# Ждём, пока приложение станет healthy (миграции — при старте).

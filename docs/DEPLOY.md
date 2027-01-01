@@ -65,7 +65,7 @@ docker compose logs -f app         # миграции, «dispatcher account crea
 заходит на сервер как `deploy` по отдельному ключу. В `/home/deploy/.ssh/authorized_keys` этот ключ привязан к
 `deploy/update.sh` (`command=…,restrict`): ничего другого им выполнить нельзя. Скрипт получает sha коммита,
 проверяет, что он из `main`, делает `git reset --hard` до него, пишет `APP_IMAGE` в `.env`, `docker compose pull`
-и `up -d`, ждёт `healthy`. Миграции применяются при старте приложения. `GITHUB_TOKEN` задачи передаётся на вход
+и `up -d app` (и `caddy`, если он уже запущен: первый раз его запускают вручную, когда DNS указывает на сервер), ждёт `healthy`. Миграции применяются при старте приложения. `GITHUB_TOKEN` задачи передаётся на вход
 скрипта для входа в GHCR и перестаёт действовать после задачи.
 
 Секреты репозитория (Settings → Secrets and variables → Actions):
