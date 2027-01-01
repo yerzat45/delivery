@@ -190,7 +190,23 @@ func healthcheck() int {
 func demoSeed(args []string) error {
 	fs := flag.NewFlagSet("demo-seed", flag.ExitOnError)
 	password := fs.String("password", os.Getenv("DEMO_PASSWORD"), "пароль всех демо-учётных записей, от 8 символов (или DEMO_PASSWORD)")
+	recipient := fs.String("recipient", "", "телефон получателя всех демо-заказов, +7XXXXXXXXXX (по умолчанию выдуманные номера)")
 	_ = fs.Parse(args)
+	if *recipient != "" {
+		digits := strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, *recipient)
+		if len(digits) == 11 && digits[0] == '8' {
+			digits = "7" + digits[1:]
+		}
+		if len(digits) != 11 || digits[0] != '7' {
+			return fmt.Errorf("телефон получателя — в виде +7XXXXXXXXXX: %q", *recipient)
+		}
+		*recipient = "+" + digits
+	}
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -210,7 +226,7 @@ func demoSeed(args []string) error {
 	if cfg.DGISKey != "" {
 		geo = geocode.NewClient(cfg.DGISGeocoderURL, cfg.DGISKey, cfg.GeocoderCity)
 	}
-	created, err := demo.Seed(ctx, pool, *password, cfg.PublicURL, geo, os.Stdout)
+	created, err := demo.Seed(ctx, pool, *password, cfg.PublicURL, *recipient, geo, os.Stdout)
 	if err == nil && !created {
 		fmt.Println("Демо-данные уже есть, ничего не меняю.")
 	}

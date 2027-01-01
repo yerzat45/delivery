@@ -32,10 +32,10 @@ func TestSeed(t *testing.T) {
 	cleanup()
 	defer cleanup()
 
-	if _, err := Seed(ctx, pool, "short", "", nil, io.Discard); err == nil {
+	if _, err := Seed(ctx, pool, "short", "", "", nil, io.Discard); err == nil {
 		t.Fatal("want error for short password")
 	}
-	created, err := Seed(ctx, pool, "demo-password", "https://tms.example.com", nil, io.Discard)
+	created, err := Seed(ctx, pool, "demo-password", "https://tms.example.com", "+77000000999", nil, io.Discard)
 	if err != nil || !created {
 		t.Fatalf("seed: created=%v err=%v", created, err)
 	}
@@ -46,7 +46,13 @@ func TestSeed(t *testing.T) {
 	if n != len(demoOrders) || queued != 0 {
 		t.Fatalf("orders=%d, whatsapp not skipped=%d", n, queued)
 	}
-	if created, err := Seed(ctx, pool, "demo-password", "", nil, io.Discard); err != nil || created {
+	var other int
+	pool.QueryRow(ctx, `SELECT count(*) FROM orders WHERE sender_phone IN ('+77000000401', $1)
+		AND recipient_phone <> '+77000000999'`, clientPhone).Scan(&other)
+	if other != 0 {
+		t.Fatalf("recipient not applied to %d orders", other)
+	}
+	if created, err := Seed(ctx, pool, "demo-password", "", "", nil, io.Discard); err != nil || created {
 		t.Fatalf("second seed must do nothing: created=%v err=%v", created, err)
 	}
 }

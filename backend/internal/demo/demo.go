@@ -90,8 +90,9 @@ var demoOrders = []demoOrder{
 
 // Seed создаёт демо-данные в базе pool (миграции уже применены). Возвращает false, если
 // демо-клиент уже есть: тогда ничего не меняется. publicURL — для ссылок в уведомлениях,
-// geo — для координат адресов (nil — встроенные координаты).
-func Seed(ctx context.Context, pool *pgxpool.Pool, password, publicURL string, geo geocode.Geocoder, out io.Writer) (bool, error) {
+// geo — для координат адресов (nil — встроенные координаты). recipient — телефон получателя всех
+// демо-заказов в виде +7XXXXXXXXXX (пусто — выдуманные номера): на него придут WhatsApp при смене статусов.
+func Seed(ctx context.Context, pool *pgxpool.Pool, password, publicURL, recipient string, geo geocode.Geocoder, out io.Writer) (bool, error) {
 	if len(password) < 8 {
 		return false, errors.New("пароль демо-учётных записей — от 8 символов")
 	}
@@ -155,10 +156,14 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, password, publicURL string, g
 
 	for i, d := range demoOrders {
 		from, to := locate(d.from), locate(d.to)
+		phone := d.phone
+		if recipient != "" {
+			phone = recipient
+		}
 		f := orders.Fields{
 			SenderName: "ТОО «Демо Логистик»", SenderPhone: "+77000000401",
 			PickupAddress: from.address, PickupLat: from.lat, PickupLon: from.lon,
-			RecipientName: d.recipient, RecipientPhone: d.phone,
+			RecipientName: d.recipient, RecipientPhone: phone,
 			DeliveryAddress: to.address, DeliveryLat: to.lat, DeliveryLon: to.lon,
 			Comment: d.comment,
 		}
