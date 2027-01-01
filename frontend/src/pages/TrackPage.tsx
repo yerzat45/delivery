@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, fetchTrack, statusLabels, type OrderStatus, type TrackInfo } from '../api'
 import { dateFormat } from '../format'
+import { LiveCourierMap, LiveDistance } from './LiveCourier'
 
 // Основной путь доставки — шаги индикатора.
 const steps: OrderStatus[] = ['created', 'assigned', 'picked_up', 'in_transit', 'delivered']
@@ -60,8 +61,12 @@ function TrackInfoView({ code }: { code: string }) {
     queryKey: ['track', code],
     queryFn: () => fetchTrack(code),
     retry: (n, e) => !(e instanceof ApiError && e.status === 404) && n < 2,
-    // Пока доставка идёт — обновляем раз в 30 секунд.
-    refetchInterval: (query) => (query.state.data && final.has(query.state.data.status) ? false : 30_000),
+    // Пока доставка идёт — обновляем раз в 30 секунд, а когда курьер в пути и виден на карте — раз в 15.
+    refetchInterval: (query) => {
+      const d = query.state.data
+      if (d && final.has(d.status)) return false
+      return d?.courier ? 15_000 : 30_000
+    },
   })
 
   if (q.isPending) return <p className="muted center">Загрузка…</p>
@@ -99,6 +104,13 @@ function TrackCard({ t }: { t: TrackInfo }) {
           {t.delivery_address}
         </p>
       </div>
+
+      {t.courier && (
+        <section className="card live-courier">
+          <LiveDistance live={t.courier} />
+          <LiveCourierMap live={t.courier} />
+        </section>
+      )}
 
       {!broken && (
         <ol className="card track-steps">

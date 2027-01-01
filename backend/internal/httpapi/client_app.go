@@ -13,6 +13,7 @@ import (
 // Клиент берётся из токена (роль client) и видит только заказы, которые оформил сам.
 type clientAppAPI struct {
 	ordersAPI *ordersAPI
+	live      *liveAPI
 }
 
 func clientID(w http.ResponseWriter, r *http.Request) (int64, bool) {

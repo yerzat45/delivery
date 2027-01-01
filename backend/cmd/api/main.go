@@ -24,6 +24,7 @@ import (
 	"github.com/yerzat45/delivery/backend/internal/geocode"
 	"github.com/yerzat45/delivery/backend/internal/httpapi"
 	"github.com/yerzat45/delivery/backend/internal/notify"
+	"github.com/yerzat45/delivery/backend/internal/routing"
 )
 
 func main() {
@@ -76,6 +77,11 @@ func run() error {
 		slog.Warn("DGIS_MAPGL_KEY is not set: dispatcher map is disabled")
 	}
 	geocoder := geocode.NewClient(cfg.DGISGeocoderURL, cfg.DGISKey, cfg.GeocoderCity)
+	// Расстояние до вручения — по дорогам через тот же ключ 2GIS; без ключа — по прямой.
+	var router routing.Router
+	if cfg.DGISKey != "" {
+		router = routing.NewClient(cfg.DGISRoutingURL, cfg.DGISKey)
+	}
 
 	chatapp := &notify.ChatApp{
 		BaseURL:   cfg.ChatAppURL,
@@ -113,6 +119,7 @@ func run() error {
 			Geocoder:   geocoder,
 			Map:        httpapi.MapConfig{MapGLKey: cfg.DGISMapGLKey, City: cfg.GeocoderCity, Center: cfg.MapCenter},
 			Notifier:   &notify.Notifier{PublicURL: cfg.PublicURL},
+			Router:     router,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

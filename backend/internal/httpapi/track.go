@@ -17,6 +17,7 @@ import (
 type trackAPI struct {
 	pool   *pgxpool.Pool
 	orders *orders.Store
+	live   *liveAPI
 }
 
 type trackEvent struct {
@@ -41,6 +42,9 @@ type trackResponse struct {
 	UpdatedAt       time.Time      `json:"updated_at"`
 	Timeline        []trackEvent   `json:"timeline"`
 	Messages        []trackMessage `json:"messages"`
+	// Courier — где курьер и сколько осталось, только пока заказ в пути (до этого точка курьера
+	// могла бы выдать адрес отправителя).
+	Courier *liveTracking `json:"courier"`
 }
 
 func firstWord(s string) string {
@@ -103,6 +107,7 @@ func (a *trackAPI) get(w http.ResponseWriter, r *http.Request) {
 	for _, m := range msgs {
 		resp.Messages = append(resp.Messages, trackMessage{Text: m.Text, At: m.CreatedAt})
 	}
+	resp.Courier = a.live.forOrder(r.Context(), o, orders.StatusInTransit)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, resp)
 }

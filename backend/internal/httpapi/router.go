@@ -16,6 +16,7 @@ import (
 	"github.com/yerzat45/delivery/backend/internal/geocode"
 	"github.com/yerzat45/delivery/backend/internal/notify"
 	"github.com/yerzat45/delivery/backend/internal/orders"
+	"github.com/yerzat45/delivery/backend/internal/routing"
 )
 
 // Deps — зависимости роутера.
@@ -30,6 +31,8 @@ type Deps struct {
 	TrustProxy bool
 	// StaticDir — каталог собранного frontend; если задан, API раздаёт и приложение.
 	StaticDir string
+	// Router — маршрут по дорогам (2GIS) для расстояния до вручения; nil — расстояние по прямой.
+	Router routing.Router
 }
 
 func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
@@ -39,13 +42,14 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 	oa := &ordersAPI{store: orders.NewStore(pool), geocoder: deps.Geocoder}
 	ca := &couriersAPI{store: couriers.NewStore(pool)}
 	cma := &courierAppAPI{orders: oa.store, couriers: ca.store, ordersAPI: oa}
-	cla := &clientAppAPI{ordersAPI: oa}
+	live := &liveAPI{couriers: ca.store, estimator: &routing.Estimator{Router: deps.Router}}
+	cla := &clientAppAPI{ordersAPI: oa, live: live}
 	cl := &clientsAPI{auth: deps.Auth}
 	cfg := newConfigAPI(deps.Map, deps.Geocoder)
 	if deps.Notifier != nil {
 		oa.store.OnStatus = deps.Notifier.Enqueue
 	}
-	ta := &trackAPI{pool: pool, orders: oa.store}
+	ta := &trackAPI{pool: pool, orders: oa.store, live: live}
 	aa := newAuthAPI(deps.Auth)
 	dispatcherOnly := deps.Auth.Middleware(authError, auth.RoleDispatcher)
 	courierOnly := deps.Auth.Middleware(authError, auth.RoleCourier)
@@ -65,8 +69,9 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 	r.Route("/api", func(r chi.Router) {
 		r.Use(noStore)
 
-		// Публично: здоровье, вход, отслеживание для получателя.
+		// Публично: здоровье, вход, отслеживание для получателя, настройки карты (ключ MapGL и так виден в браузере).
 		r.Get("/health", healthHandler(pool))
+		r.Get("/config", cfg.get)
 		r.Post("/auth/login", aa.login)
 		r.Post("/auth/register", aa.register)
 		r.Get("/track/{code}", ta.get)
@@ -78,7 +83,6 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 		// Диспетчерская.
 		r.Group(func(r chi.Router) {
 			r.Use(dispatcherOnly)
-			r.Get("/config", cfg.get)
 
 			r.Route("/orders", func(r chi.Router) {
 				r.Get("/", oa.list)
@@ -92,6 +96,7 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 
 			r.Route("/couriers", func(r chi.Router) {
 				r.Get("/", ca.list)
+				r.Get("/locations", ca.locations)
 				r.Post("/", ca.create)
 				r.Patch("/{id}", ca.update)
 				r.Put("/{id}/password", aa.setCourierPassword)
@@ -108,6 +113,7 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 			r.Get("/orders/available", cma.available)
 			r.Post("/orders/{id}/take", cma.take)
 			r.Post("/orders/{id}/status", cma.changeStatus)
+			r.Post("/location", cma.saveLocation)
 		})
 
 		// Раздел клиента: клиент — из токена, видит только свои заказы.
@@ -116,6 +122,7 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 			r.Get("/orders", cla.list)
 			r.Post("/orders", cla.create)
 			r.Get("/orders/{id}/history", cla.history)
+			r.Get("/orders/{id}/tracking", cla.tracking)
 			r.Post("/orders/{id}/status", cla.changeStatus)
 		})
 

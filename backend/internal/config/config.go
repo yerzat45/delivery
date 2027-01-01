@@ -16,6 +16,7 @@ type Config struct {
 	// Геокодер 2GIS.
 	DGISKey         string // DGIS_API_KEY — ключ API 2GIS
 	DGISGeocoderURL string // DGIS_GEOCODER_URL — адрес метода геокодирования (для тестов и прокси)
+	DGISRoutingURL  string // DGIS_ROUTING_URL — адрес Routing API 2GIS (расстояние до вручения по дорогам)
 	GeocoderCity    string // GEOCODER_CITY — город, в котором ищутся адреса
 
 	// Карта 2GIS MapGL.
@@ -59,6 +60,7 @@ func Load() (Config, error) {
 		DatabaseURL:     getenv("DATABASE_URL", "postgres://tms:tms@localhost:5433/tms?sslmode=disable"),
 		DGISKey:         os.Getenv("DGIS_API_KEY"),
 		DGISGeocoderURL: os.Getenv("DGIS_GEOCODER_URL"),
+		DGISRoutingURL:  os.Getenv("DGIS_ROUTING_URL"),
 		GeocoderCity:    os.Getenv("GEOCODER_CITY"),
 		DGISMapGLKey:    os.Getenv("DGIS_MAPGL_KEY"),
 		MapCenter:       center,

@@ -7,12 +7,14 @@ import {
   createClientOrder,
   fetchClientHistory,
   fetchClientOrders,
+  fetchClientTracking,
   statusLabels,
   type Order,
 } from '../api'
 import { useSession } from '../auth'
 import { dateFormat } from '../format'
 import { OrderForm } from './dispatcher/OrderForm'
+import { LiveCourierMap, LiveDistance } from './LiveCourier'
 
 /** Раздел клиента: оформление заказа и «Мои заказы» со статусами и историей. */
 export function ClientPage() {
@@ -87,6 +89,14 @@ function ClientOrderCard({ order }: { order: Order }) {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['client'] }),
   })
   const canCancel = order.next_statuses.includes('cancelled')
+  const delivering = order.status === 'picked_up' || order.status === 'in_transit'
+  const [showMap, setShowMap] = useState(false)
+  const live = useQuery({
+    queryKey: ['client', 'tracking', order.id],
+    queryFn: () => fetchClientTracking(order.id),
+    enabled: delivering,
+    refetchInterval: 15_000,
+  })
 
   return (
     <article className={`card client-card status-border-${order.status}`}>
@@ -110,6 +120,21 @@ function ClientOrderCard({ order }: { order: Order }) {
           {order.status === 'created' && <> · ищем курьера</>}
         </small>
       </div>
+
+      {delivering && live.data && (
+        <div className="live-courier">
+          <LiveDistance live={live.data} toLabel="До адреса вручения" />
+          <button type="button" className="link" onClick={() => setShowMap((v) => !v)}>
+            {showMap ? 'Скрыть карту' : 'Где курьер'}
+          </button>
+          {showMap && <LiveCourierMap live={live.data} />}
+        </div>
+      )}
+      {delivering && live.isSuccess && !live.data && (
+        <p className="muted">
+          <small>Местоположение курьера пока неизвестно — оно появится, когда курьер включит геопозицию.</small>
+        </p>
+      )}
 
       <div className="client-actions">
         <button type="button" className="link" onClick={() => setOpen((v) => !v)}>

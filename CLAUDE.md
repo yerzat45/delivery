@@ -24,6 +24,7 @@ backend/
   internal/couriers/  курьеры (pgx)
   internal/auth/      пользователи и роли, пароли (bcrypt), JWT, middleware, ограничение попыток входа
   internal/demo/      демо-данные для показа (demo.Seed): учётки всех ролей и 7 заказов, WhatsApp у них skipped
+  internal/routing/   расстояние до вручения: Routing API 2GIS с кэшем, без него — по прямой
   internal/notify/    уведомления получателю: тексты, очередь, воркер, клиент ChatApp (WhatsApp)
   internal/httpapi/   роутер chi и обработчики, отдача SPA (static.go); testenv_test.go — общий тестовый env с токеном
   migrations/         SQL-миграции goose (встраиваются в бинарник через embed)
@@ -88,7 +89,7 @@ cd frontend && npm run build          # tsc + vite build
 - Роли: `dispatcher`, `courier` и `client` (таблица `users`, у курьера `courier_id`). Клиент регистрируется сам
   (`POST /api/auth/register`, логин — телефон, без SMS), оформляет заказы (`orders.client_id`) и видит только свои. Диспетчер видит список клиентов
   (`GET /api/clients`, `auth.Service.Clients`) и заказы клиента (`GET /api/orders?client_id=`).
-  В роутере группы: публичная (`/health`, `POST /api/auth/login`, `POST /api/auth/register`, `/api/track/{код}`),
+  В роутере группы: публичная (`/health`, `POST /api/auth/login`, `POST /api/auth/register`, `/api/config`, `/api/track/{код}`),
   диспетчер, курьер (`/api/courier/...`), клиент (`/api/client/...`); `/api/geocode` — диспетчеру и клиенту.
   Курьер и клиент — из токена `auth.FromContext`, не из пути. Новый маршрут кладите в группу нужной роли;
   `Deps.Auth` обязателен.
@@ -102,6 +103,10 @@ cd frontend && npm run build          # tsc + vite build
 - Уведомления пишутся хуком `orders.Store.OnStatus` (`notify.Notifier.Enqueue`) в транзакции смены статуса;
   WhatsApp отправляет `notify.Worker`, по одному сообщению на транзакцию. `/api/track/{код}` публичный —
   не отдавайте в нём телефоны и данные отправителя.
+- Геопозиция курьера (`courier_locations`, одна точка на курьера) хранится, только пока у него есть заказ
+  `picked_up`/`in_transit` (`couriers.SaveLocation`), и удаляется после последней доставки. Показ — `liveAPI.forOrder`:
+  клиенту с `picked_up`, получателю на `/api/track` — только `in_transit` (раньше точка выдала бы адрес отправителя);
+  точка старше `couriers.LocationMaxAge` не показывается. Расстояние — `routing.Estimator` (2GIS, иначе по прямой).
 - Запросы `/api` service worker не кэширует; меняя `frontend/public/sw.js`, поднимайте версию `CACHE`.
 - Новая миграция — новый файл `backend/migrations/NNNNN_описание.sql` с секциями
   `-- +goose Up` / `-- +goose Down`. Уже применённые миграции не редактировать.

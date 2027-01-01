@@ -30,13 +30,13 @@ func TestAuth(t *testing.T) {
 	}
 
 	// Публичное — без токена.
-	for _, p := range []string{"/health", "/api/health", "/api/track/NOSUCH99"} {
+	for _, p := range []string{"/health", "/api/health", "/api/track/NOSUCH99", "/api/config"} {
 		if code, _ := call("", "GET", p, nil); code != 200 && code != 404 {
 			t.Errorf("%s without token: %d", p, code)
 		}
 	}
 	// Остальное — только с токеном.
-	for _, p := range []string{"/api/orders", "/api/couriers", "/api/config", "/api/geocode?q=x", "/api/courier/orders", "/api/auth/me"} {
+	for _, p := range []string{"/api/orders", "/api/couriers", "/api/couriers/locations", "/api/geocode?q=x", "/api/courier/orders", "/api/auth/me"} {
 		if code, _ := call("", "GET", p, nil); code != 401 {
 			t.Errorf("%s without token: %d", p, code)
 		}

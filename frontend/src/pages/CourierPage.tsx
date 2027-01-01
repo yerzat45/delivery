@@ -13,6 +13,7 @@ import {
 } from '../api'
 import { dateFormat } from '../format'
 import { CourierOrderCard } from './courier/CourierOrderCard'
+import { shareMessages, useShareLocation } from './courier/useShareLocation'
 
 // Сначала то, что уже в пути, потом забранные, потом новые назначения; внутри — по времени создания.
 const order: Record<string, number> = { in_transit: 0, picked_up: 1, assigned: 2 }
@@ -60,6 +61,10 @@ function CourierWork() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['courier', 'orders'] }),
   })
 
+  // Геопозицию передаём, пока есть забранный заказ или заказ в пути.
+  const delivering = Boolean(active.data?.some((o) => o.status === 'picked_up' || o.status === 'in_transit'))
+  const share = useShareLocation(delivering)
+
   const take = useMutation({
     mutationFn: (orderId: number) => takeOrder(orderId),
     onMutate: (orderId) => setErrors(({ [orderId]: _, ...rest }) => rest),
@@ -92,6 +97,11 @@ function CourierWork() {
       <div className="courier-top">
         <strong>{me.data?.full_name ?? '…'}</strong>
       </div>
+      {share !== 'off' && (
+        <p className={`geo-share geo-${share}`} role="status">
+          {shareMessages[share]}
+        </p>
+      )}
 
       <div className="courier-tabs" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'available'} onClick={() => setTab('available')}>

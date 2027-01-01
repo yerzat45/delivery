@@ -221,6 +221,21 @@ export async function fetchClients(): Promise<Client[]> {
   return body.items
 }
 
+/** Свежая точка курьера для карты диспетчера. */
+export type CourierLocation = {
+  courier_id: number
+  courier_name: string
+  lat: number
+  lon: number
+  accuracy?: number
+  recorded_at: string
+}
+
+export async function fetchCourierLocations(): Promise<CourierLocation[]> {
+  const body = await request<{ items: CourierLocation[] }>('/api/couriers/locations')
+  return body.items
+}
+
 export type AppConfig = { mapgl_key: string; city: string; map_center: [number, number] | null }
 
 export function fetchConfig(): Promise<AppConfig> {
@@ -249,6 +264,11 @@ export function takeOrder(orderId: number): Promise<Order> {
   return request<Order>(`/api/courier/orders/${orderId}/take`, { method: 'POST' })
 }
 
+/** Геопозиция курьера; tracking=false — сейчас нет заказа в пути, точка не сохранена. */
+export function sendCourierLocation(p: { lat: number; lon: number; accuracy?: number }): Promise<{ tracking: boolean }> {
+  return request<{ tracking: boolean }>('/api/courier/location', { method: 'POST', body: JSON.stringify(p) })
+}
+
 export function courierChangeStatus(orderId: number, change: { status: OrderStatus; comment?: string }): Promise<Order> {
   return request<Order>(`/api/courier/orders/${orderId}/status`, {
     method: 'POST',
@@ -270,6 +290,12 @@ export function createClientOrder(order: OrderFields): Promise<Order> {
 export async function fetchClientHistory(id: number): Promise<HistoryEntry[]> {
   const body = await request<{ items: HistoryEntry[] }>(`/api/client/orders/${id}/history`)
   return body.items
+}
+
+/** Где курьер заказа клиента: пока заказ забран или в пути, иначе null. */
+export async function fetchClientTracking(id: number): Promise<LiveCourier | null> {
+  const body = await request<{ courier: LiveCourier | null }>(`/api/client/orders/${id}/tracking`)
+  return body.courier
 }
 
 export function cancelClientOrder(id: number): Promise<Order> {
@@ -297,6 +323,22 @@ export type TrackInfo = {
   updated_at: string
   timeline: { status: OrderStatus; at: string }[]
   messages: { text: string; at: string }[]
+  /** Где курьер — только пока заказ в пути. */
+  courier: LiveCourier | null
+}
+
+/** Где курьер и сколько ему осталось до адреса вручения. */
+export type LiveCourier = {
+  lat: number
+  lon: number
+  accuracy?: number
+  updated_at: string
+  delivery_lat: number
+  delivery_lon: number
+  distance_m: number
+  /** Время в пути по дороге; нет, если расстояние по прямой. */
+  duration_s?: number
+  by_road: boolean
 }
 
 export function fetchTrack(code: string): Promise<TrackInfo> {

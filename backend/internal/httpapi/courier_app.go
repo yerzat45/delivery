@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"unicode/utf8"
@@ -102,6 +103,12 @@ func (a *courierAppAPI) changeStatus(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.ordersAPI.storeFailed(w, "courier change status", err)
 		return
+	}
+	if orders.IsFinal(o.Status) {
+		// Доставок больше нет — геопозиция курьера больше никому не нужна.
+		if err := a.couriers.ForgetLocationIfIdle(r.Context(), c.ID); err != nil {
+			slog.Error("forget courier location", "err", err)
+		}
 	}
 	writeJSON(w, http.StatusOK, forCourier(o))
 }

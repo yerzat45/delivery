@@ -363,6 +363,60 @@ table.orders small {
 .pin-b { background: #cf222e; }
 .map-pin.pin-a { background: #1a7f37; }
 .map-pin.pin-b { background: #cf222e; }
+.map-pin.pin-courier {
+  background: #0a7c86;
+  box-shadow: 0 0 0 4px rgb(10 124 134 / 30%), 0 1px 4px rgb(0 0 0 / 35%);
+}
+
+/* Курьер в пути: расстояние и карта для клиента и получателя. */
+.live-courier {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.live-courier .live-map {
+  align-self: stretch;
+}
+
+.live-distance {
+  margin: 0;
+}
+
+.live-distance strong {
+  font-size: 1.15em;
+}
+
+.live-map {
+  height: 260px;
+  border: 1px solid #d0d7de;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #eef1f4;
+}
+
+/* Передача геопозиции в мобильной части курьера. */
+.geo-share {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 0.9em;
+  background: #ddf4ff;
+  color: #0a3069;
+}
+
+.geo-share.geo-sharing {
+  background: #dafbe1;
+  color: #116329;
+}
+
+.geo-share.geo-denied,
+.geo-share.geo-unavailable,
+.geo-share.geo-error {
+  background: #fff8c5;
+  color: #6b4c00;
+}
 
 .panel-head {
   display: flex;
