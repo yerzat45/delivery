@@ -15,5 +15,32 @@ services:
       timeout: 3s
       retries: 20
 
+  # Весь сервис в Docker, без Go и Node на машине: docker compose --profile app up -d --build
+  # Настройки — из файла .env рядом (образец — .env.example). Откройте http://localhost:8080.
+  app:
+    profiles: ["app"]
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://tms:tms@postgres:5432/tms?sslmode=disable
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      JWT_SECRET: ${JWT_SECRET:-}
+      ADMIN_LOGIN: ${ADMIN_LOGIN:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+      DGIS_API_KEY: ${DGIS_API_KEY:-}
+      DGIS_MAPGL_KEY: ${DGIS_MAPGL_KEY:-}
+      GEOCODER_CITY: ${GEOCODER_CITY:-}
+      MAP_CENTER: ${MAP_CENTER:-}
+      CHATAPP_EMAIL: ${CHATAPP_EMAIL:-}
+      CHATAPP_PASSWORD: ${CHATAPP_PASSWORD:-}
+      CHATAPP_APP_ID: ${CHATAPP_APP_ID:-}
+      CHATAPP_LICENSE_ID: ${CHATAPP_LICENSE_ID:-}
+      CHATAPP_MESSENGER: ${CHATAPP_MESSENGER:-}
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+
 volumes:
   pgdata:

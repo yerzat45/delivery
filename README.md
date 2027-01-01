@@ -1,16 +1,60 @@
 # TMS — адресная доставка по городу
 
-Сервис доставки от подачи заявки до вручения получателю: диспетчерская, мобильная
+Сервис доставки от подачи заявки до вручения получателю: кабинет клиента, диспетчерская, мобильная
 веб-версия (PWA) для курьера и страница отслеживания для получателя.
-ТЗ и этапы — в [docs/TZ.md](docs/TZ.md).
 
-## Что нужно
+- Работающий сервис: https://yerzat-delivery.duckdns.org
+- Требования, роли и сценарии: [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md); исходное ТЗ и этапы — [docs/TZ.md](docs/TZ.md)
+- Как шла работа: [docs/HOW_WE_WORKED.md](docs/HOW_WE_WORKED.md)
+- Деплой на сервер: [docs/DEPLOY.md](docs/DEPLOY.md); скриншоты — [docs/screenshots](docs/screenshots)
+
+## Запуск на чистой машине
+
+Нужен только Docker с Docker Compose (v2) и git. Go и Node.js не нужны: всё собирается в образе.
+
+```sh
+git clone https://github.com/yerzat45/delivery.git
+cd delivery
+cp .env.example .env        # заполните ADMIN_PASSWORD, DEMO_PASSWORD и ключи 2GIS
+docker compose --profile app up -d --build --wait
+docker compose exec app /app/api demo-seed     # демо-учётки и заказы, см. ниже
+```
+
+Сервис — на `http://localhost:8080` (порт меняется через `APP_PORT`), вход — `/login`.
+Без ключей 2GIS (`DGIS_API_KEY`, `DGIS_MAPGL_KEY`) всё открывается, но нет карты и нельзя оформить новый заказ:
+адреса проверяются Геокодером. Демо-заказы создаются и без ключа — с заранее заданными координатами Алматы.
+Без `CHATAPP_*` уведомления видны только на сайте. Остановить: `docker compose --profile app down`
+(с `-v` — вместе с данными).
+
+На Windows в Git Bash команду с `/app/api` запускайте как `MSYS_NO_PATHCONV=1 docker compose exec app /app/api demo-seed`,
+иначе Git Bash подменит путь.
+
+## Тестовые данные и учётные записи
+
+`demo-seed` создаёт (один раз; повторный запуск ничего не меняет) пользователей с общим паролем из `DEMO_PASSWORD`
+(или `-password '…'`, от 8 символов) и 7 заказов по Алматы в разных статусах:
+
+| Роль | Логин | Раздел |
+|---|---|---|
+| Диспетчер | `demo-dispatcher` | `/dispatcher` |
+| Курьер | `demo-courier` или телефон `+7 700 000 01 01` (Ерлан Сапаров) | `/courier` |
+| Курьер | `demo-courier2` или `+7 700 000 01 02` (Динара Касымова) | `/courier` |
+| Клиент | телефон `+7 700 000 02 01` (Айгерим Нурланова) | `/client` |
+| Получатель | без входа: код отслеживания из заказа | `/track/:код` |
+
+Заказы: два свободных (`created`, один из них — клиента), взятый, забранный, в пути, вручённый (клиента) и
+не доставленный с причиной. Получатели — выдуманные номера `+7 700 000 03 0x`; WhatsApp для демо-заказов помечается
+«пропущено», но новые смены статуса у них отправят сообщения, если ChatApp настроен.
+Диспетчер из `ADMIN_LOGIN`/`ADMIN_PASSWORD` создаётся при запуске и от демо-данных не зависит.
+Клиента можно завести и самому — «Регистрация» на `/login`.
+
+## Разработка
+
+Нужно:
 
 - Go 1.27+
 - Node.js 24+
 - Docker с Docker Compose
-
-## Запуск
 
 На Windows всё сразу — одной командой из корня репозитория:
 
@@ -57,8 +101,8 @@ curl http://localhost:8080/health
 
 ## Вход и роли
 
-Две роли: **диспетчер** (раздел `/dispatcher`) и **курьер** (`/courier`). Вход — на `/login`,
-API выдаёт JWT (HS256, срок `JWT_TTL`), frontend хранит его в `localStorage` и шлёт в `Authorization: Bearer`.
+Три роли: **клиент** (раздел `/client`), **диспетчер** (`/dispatcher`) и **курьер** (`/courier`);
+получатель ничего не вводит и смотрит доставку по коду на `/track/:код`. Вход — на `/login`, API выдаёт JWT (HS256, срок `JWT_TTL`), frontend хранит его в `localStorage` и шлёт в `Authorization: Bearer`.
 
 - Первый диспетчер создаётся при запуске из `ADMIN_LOGIN` и `ADMIN_PASSWORD`, если такого логина ещё нет:
 
@@ -67,6 +111,7 @@ API выдаёт JWT (HS256, срок `JWT_TTL`), frontend хранит его �
   ADMIN_LOGIN=admin ADMIN_PASSWORD='пароль-от-8-символов' go run ./cmd/api
   ```
 
+- Клиент регистрируется сам (`/register`): имя, телефон (он же логин) и пароль; SMS-подтверждения нет.
 - Курьеру пароль задаёт диспетчер в разделе «Курьеры» (колонка «Пароль»), там же — логин.
   Курьер входит по логину или по телефону в любом виде (`8 700 123 45 67`, `+7 (700) 123-45-67`). Логин уникален:
   3–32 символа, латинские буквы, цифры, `.`, `_`, `-`, первая — буква; регистр не важен.
@@ -76,14 +121,16 @@ API выдаёт JWT (HS256, срок `JWT_TTL`), frontend хранит его �
 
 ## API
 
-Доступ: без входа — только `/health`, `POST /api/auth/login` и `/api/track/{код}`; `/api/courier/...` — роль курьера;
+Доступ: без входа — только `/health`, `POST /api/auth/login`, `POST /api/auth/register` и `/api/track/{код}`;
+`/api/courier/...` — роль курьера, `/api/client/...` — роль клиента, `/api/geocode` — диспетчер и клиент;
 остальное — роль диспетчера. Без токена — `401`, с чужой ролью — `403`.
 
 | Метод | Путь | Что делает |
 |---|---|---|
 | `POST` | `/api/auth/login` | вход: `{"login", "password"}` → `{"token", "expires_at", "user"}` |
+| `POST` | `/api/auth/register` | регистрация клиента: `{"full_name", "phone", "password"}` → как у входа |
 | `GET` | `/api/auth/me` | текущий пользователь |
-| `GET` | `/api/orders?status=&active=true&courier_id=&limit=` | список заявок, новые первыми (`active=true` — только незакрытые; `limit` 1–500, по умолчанию 100) |
+| `GET` | `/api/orders?status=&active=true&courier_id=&client_id=&limit=` | список заявок, новые первыми (`active=true` — только незакрытые; `limit` 1–500, по умолчанию 100) |
 | `POST` | `/api/orders` | создать заявку; оба адреса проверяются Геокодером 2GIS |
 | `GET` | `/api/orders/{id}` | одна заявка (с `courier_name` и `next_statuses` — допустимыми переходами) |
 | `PUT` | `/api/orders/{id}` | изменить данные заявки (все поля, как при создании); изменённые адреса проверяются заново |
@@ -93,12 +140,19 @@ API выдаёт JWT (HS256, срок `JWT_TTL`), frontend хранит его �
 | `POST` | `/api/couriers` | добавить курьера: `{"full_name", "phone", "login"}` |
 | `PATCH` | `/api/couriers/{id}` | изменить курьера: `full_name`, `phone`, `login`, `is_active` |
 | `PUT` | `/api/couriers/{id}/password` | задать курьеру пароль для входа: `{"password"}` (от 8 символов) |
+| `GET` | `/api/clients` | клиенты: имя, телефон, дата регистрации, число заказов и дата последнего |
 | `GET` | `/api/config` | ключ 2GIS MapGL и центр карты для frontend |
 | `GET` | `/api/orders/{id}/notifications` | журнал уведомлений получателю (сайт и WhatsApp, со статусом отправки) |
 | `GET` | `/api/track/{код}` | публично: статус доставки для получателя (без телефонов и данных отправителя) |
 | `GET` | `/api/courier` | вошедший курьер (мобильная часть) |
 | `GET` | `/api/courier/orders?closed=true` | его заявки: незакрытые или 30 последних закрытых |
+| `GET` | `/api/courier/orders/available` | свободные заказы (`created` без курьера), без телефонов |
+| `POST` | `/api/courier/orders/{id}/take` | взять свободный заказ; если его уже взял другой — `409` |
 | `POST` | `/api/courier/orders/{id}/status` | курьер меняет статус своей заявки: `{"status", "comment"}` |
+| `GET` | `/api/client/orders` | заказы клиента |
+| `POST` | `/api/client/orders` | клиент оформляет заказ (тело как у `POST /api/orders`) |
+| `GET` | `/api/client/orders/{id}/history` | история статусов своего заказа |
+| `POST` | `/api/client/orders/{id}/status` | отменить свой заказ, пока его не взял курьер: `{"status": "cancelled"}` |
 | `GET` | `/api/geocode?q=` | проверить адрес в 2GIS (до 5 вариантов) |
 
 Тело `POST /api/orders`: `sender_name`, `sender_phone`, `pickup_address`, `recipient_name`,
@@ -115,23 +169,26 @@ API выдаёт JWT (HS256, срок `JWT_TTL`), frontend хранит его �
 | `picked_up` | `in_transit`, `failed`, `cancelled` |
 | `in_transit` | `delivered`, `failed` |
 
-Сам курьер (маршруты `/api/courier/...`) может только: `assigned → picked_up`, `picked_up → in_transit | failed`,
+Сам курьер (маршруты `/api/courier/...`) может только: взять свободный заказ (`created → assigned`), `assigned → picked_up`, `picked_up → in_transit | failed`,
 `in_transit → delivered | failed`; для `failed` нужна причина в `comment`. Чужая заявка для курьера — `404`.
 Курьер определяется по токену.
 
 Недопустимый переход и изменение закрытой заявки (`delivered`, `failed`, `cancelled`) — `409`.
 Отключить курьера с незакрытыми заявками нельзя (`409`), назначить отключённого — тоже (`422`).
 
-Тесты: `cd backend && go test ./...`; тест API с базой запускается, если задан
-`TEST_DATABASE_URL=postgres://tms:tms@localhost:5433/tms?sslmode=disable`.
+Тесты: `cd backend && go test ./...`; тесты с базой запускаются, если задан `TEST_DATABASE_URL`
+(лучше отдельная база, например `postgres://tms:tms@localhost:5433/tms_test?sslmode=disable`).
 
 ## Разделы frontend
 
 | Адрес | Для кого |
 |---|---|
+| `/login`, `/register` | вход для всех ролей, регистрация клиента |
+| `/client` | клиент: свои заказы, новый заказ, отмена до взятия курьером |
 | `/dispatcher` | диспетчер: карта, заявки, назначение курьеров |
 | `/dispatcher/couriers` | диспетчер: курьеры |
-| `/courier` | курьер с телефона (PWA): свои заявки, звонок, маршрут в 2GIS, смена статуса |
+| `/dispatcher/clients` | диспетчер: клиенты и их заказы |
+| `/courier` | курьер с телефона (PWA): свободные заказы, свои заявки, звонок, маршрут в 2GIS, смена статуса |
 | `/track`, `/track/:код` | получатель: статус доставки по коду и уведомления |
 
 ## Уведомления получателю
@@ -152,7 +209,7 @@ Service worker регистрируется только в сборке (`npm r
 Он хранит оболочку приложения и файлы сборки для запуска без сети; запросы `/api` не кэшируются.
 Установка на телефон требует HTTPS (кроме `localhost`). После изменения `sw.js` поднимите версию `CACHE` в нём.
 
-Курьер входит по своему телефону и паролю от диспетчера; вход сохраняется в браузере телефона до выхода или конца срока токена.
+Курьер входит по телефону или логину и паролю от диспетчера; вход сохраняется в браузере телефона до выхода или конца срока токена.
 
 ## Настройки
 
@@ -177,6 +234,8 @@ Service worker регистрируется только в сборке (`npm r
 | `ADMIN_LOGIN`, `ADMIN_PASSWORD` | — (первый диспетчер, создаётся при запуске, если логина ещё нет) |
 | `TRUST_PROXY` | `false` (брать адрес клиента из `X-Forwarded-For`; включайте только за своим прокси) |
 | `STATIC_DIR` | — (папка собранного frontend; если задана, API сам отдаёт SPA) |
+| `DEMO_PASSWORD` | — (пароль демо-учёток для `api demo-seed`; можно передать и флагом `-password`) |
+| `APP_PORT` (compose, профиль `app`) | `8080` |
 
 ## Деплой
 

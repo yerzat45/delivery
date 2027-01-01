@@ -15,7 +15,7 @@ TMS — сервис адресной доставки по городу: от �
 
 ```
 backend/
-  cmd/api/            точка входа HTTP API (main.go)
+  cmd/api/            точка входа HTTP API (main.go); подкоманды healthcheck и demo-seed (демо-учётки и заказы)
   cmd/chatapp-check/  проверка настроек ChatApp: лицензии и мессенджеры, тестовое сообщение (-to +7...)
   internal/config/    настройки из переменных окружения
   internal/db/        пул pgx и запуск миграций goose
@@ -23,6 +23,7 @@ backend/
   internal/orders/    заявки: хранилище (pgx) и допустимые переходы статусов
   internal/couriers/  курьеры (pgx)
   internal/auth/      пользователи и роли, пароли (bcrypt), JWT, middleware, ограничение попыток входа
+  internal/demo/      демо-данные для показа (demo.Seed): учётки всех ролей и 7 заказов, WhatsApp у них skipped
   internal/notify/    уведомления получателю: тексты, очередь, воркер, клиент ChatApp (WhatsApp)
   internal/httpapi/   роутер chi и обработчики, отдача SPA (static.go); testenv_test.go — общий тестовый env с токеном
   migrations/         SQL-миграции goose (встраиваются в бинарник через embed)
@@ -35,12 +36,13 @@ frontend/
   src/api.ts          запросы к API
   public/             манифест PWA, sw.js (service worker), иконки
 docs/TZ.md            техническое задание и этапы
-docs/DEPLOY.md        деплой на сервер
+docs/REQUIREMENTS.md  роли, сценарии, решения, что не вошло; HOW_WE_WORKED.md — как шла работа (с ИИ)
+docs/DEPLOY.md        деплой на сервер; docs/SUBMISSION.md — что сдаётся и где; docs/screenshots/ — скриншоты
 Dockerfile            образ: frontend + API в одном бинарнике (distroless)
 deploy/               docker-compose для сервера (postgres, app, Caddy с HTTPS), .env.example;
                       server-setup.sh — настройка VPS, update.sh — автодеплой (вызывает CI по deploy-ключу)
 .github/workflows/    CI: gofmt, vet, тесты с PostgreSQL, сборка frontend; на push в main — образ в GHCR и деплой
-docker-compose.yml    PostgreSQL для локальной разработки
+docker-compose.yml    PostgreSQL для локальной разработки; профиль app — весь сервис в Docker (.env из .env.example в корне)
 dev.ps1, package.json `npm run dev` в корне: всё для локальной разработки одной командой (Windows)
 ```
 

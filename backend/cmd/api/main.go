@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -19,6 +20,7 @@ import (
 	"github.com/yerzat45/delivery/backend/internal/auth"
 	"github.com/yerzat45/delivery/backend/internal/config"
 	"github.com/yerzat45/delivery/backend/internal/db"
+	"github.com/yerzat45/delivery/backend/internal/demo"
 	"github.com/yerzat45/delivery/backend/internal/geocode"
 	"github.com/yerzat45/delivery/backend/internal/httpapi"
 	"github.com/yerzat45/delivery/backend/internal/notify"
@@ -28,6 +30,14 @@ func main() {
 	// "api healthcheck" — проверка для Docker HEALTHCHECK: в образе нет curl.
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck())
+	}
+	// "api demo-seed" — демо-данные для проверки (DEMO_PASSWORD или -password); в образе нет go run.
+	if len(os.Args) > 1 && os.Args[1] == "demo-seed" {
+		if err := demoSeed(os.Args[2:]); err != nil {
+			slog.Error("demo-seed", "err", err)
+			os.Exit(1)
+		}
+		return
 	}
 	if err := run(); err != nil {
 		slog.Error("api stopped", "err", err)
@@ -174,4 +184,35 @@ func healthcheck() int {
 		return 1
 	}
 	return 0
+}
+
+// demoSeed создаёт демо-данные в базе из DATABASE_URL (см. internal/demo).
+func demoSeed(args []string) error {
+	fs := flag.NewFlagSet("demo-seed", flag.ExitOnError)
+	password := fs.String("password", os.Getenv("DEMO_PASSWORD"), "пароль всех демо-учётных записей, от 8 символов (или DEMO_PASSWORD)")
+	_ = fs.Parse(args)
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	pool, err := db.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		return err
+	}
+	var geo geocode.Geocoder
+	if cfg.DGISKey != "" {
+		geo = geocode.NewClient(cfg.DGISGeocoderURL, cfg.DGISKey, cfg.GeocoderCity)
+	}
+	created, err := demo.Seed(ctx, pool, *password, cfg.PublicURL, geo, os.Stdout)
+	if err == nil && !created {
+		fmt.Println("Демо-данные уже есть, ничего не меняю.")
+	}
+	return err
 }
