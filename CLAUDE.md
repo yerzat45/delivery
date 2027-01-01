@@ -36,8 +36,9 @@ frontend/
 docs/TZ.md            техническое задание и этапы
 docs/DEPLOY.md        деплой на сервер
 Dockerfile            образ: frontend + API в одном бинарнике (distroless)
-deploy/               docker-compose для сервера (postgres, app, Caddy с HTTPS), .env.example
-.github/workflows/    CI: gofmt, vet, тесты с PostgreSQL, сборка frontend и образа
+deploy/               docker-compose для сервера (postgres, app, Caddy с HTTPS), .env.example;
+                      server-setup.sh — настройка VPS, update.sh — автодеплой (вызывает CI по deploy-ключу)
+.github/workflows/    CI: gofmt, vet, тесты с PostgreSQL, сборка frontend; на push в main — образ в GHCR и деплой
 docker-compose.yml    PostgreSQL для локальной разработки
 dev.ps1, package.json `npm run dev` в корне: всё для локальной разработки одной командой (Windows)
 ```

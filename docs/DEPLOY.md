@@ -8,7 +8,13 @@
 Интернет ─▶ Caddy :80/:443 ─▶ app :8080 (API + SPA) ─▶ postgres :5432
 ```
 
-Наружу открыты только порты 80 и 443. PostgreSQL и приложение доступны лишь внутри сети compose.
+Наружу открыты только порты 80 и 443 (и 22 для SSH). PostgreSQL и приложение доступны лишь внутри сети compose.
+
+Образ собирает CI и публикует в `ghcr.io/yerzat45/delivery` (теги `latest` и sha коммита); на сервере
+ничего не собирается — при 1–2 ГБ памяти сборка Go и frontend там тяжела. После успешного CI на push в `main`
+задача `deploy` обновляет сервер сама (см. «Автодеплой»).
+
+Рабочий сервер: `https://yerzat-delivery.duckdns.org`, VPS `109.248.31.104`, каталог `/opt/delivery`.
 
 ## Что нужно
 
@@ -18,9 +24,12 @@
 
 ## Первый запуск
 
+На чистом Ubuntu 24.04 (от root) `deploy/server-setup.sh` ставит Docker, swap 2 ГБ, ufw (22, 80, 443),
+создаёт пользователя `deploy` для автодеплоя и клонирует репозиторий в `/opt/delivery`:
+
 ```sh
-git clone https://github.com/yerzat45/delivery.git
-cd delivery/deploy
+bash server-setup.sh "$(cat delivery_deploy.pub)"   # публичная часть deploy-ключа
+cd /opt/delivery/deploy
 cp .env.example .env
 chmod 600 .env
 ```
@@ -38,10 +47,10 @@ chmod 600 .env
 
 `PUBLIC_URL` (ссылка в уведомлениях) compose задаёт сам: `https://$DOMAIN`.
 
-Запуск:
+Запуск (образ из GHCR; `--build` — собрать на месте, если образа ещё нет):
 
 ```sh
-docker compose up -d --build
+docker compose up -d
 docker compose ps                  # app должен стать healthy
 docker compose logs -f app         # миграции, «dispatcher account created»
 ```
@@ -50,13 +59,28 @@ docker compose logs -f app         # миграции, «dispatcher account crea
 потом `ADMIN_PASSWORD` из `.env` можно убрать, на существующего пользователя он не влияет.
 Курьерам пароли задаются в разделе «Курьеры».
 
-## Обновление
+## Автодеплой
+
+В CI (`.github/workflows/ci.yml`) после тестов задача `image` публикует образ, а задача `deploy` (только push в `main`)
+заходит на сервер как `deploy` по отдельному ключу. В `/home/deploy/.ssh/authorized_keys` этот ключ привязан к
+`deploy/update.sh` (`command=…,restrict`): ничего другого им выполнить нельзя. Скрипт получает sha коммита,
+проверяет, что он из `main`, делает `git reset --hard` до него, пишет `APP_IMAGE` в `.env`, `docker compose pull`
+и `up -d`, ждёт `healthy`. Миграции применяются при старте приложения. `GITHUB_TOKEN` задачи передаётся на вход
+скрипта для входа в GHCR и перестаёт действовать после задачи.
+
+Секреты репозитория (Settings → Secrets and variables → Actions):
+
+| Имя | Что |
+|---|---|
+| `DEPLOY_SSH_KEY` (secret) | приватная часть deploy-ключа целиком, с `-----BEGIN…`/`-----END…` |
+| `DEPLOY_HOST` (secret) | адрес сервера, `109.248.31.104` |
+| `DEPLOY_KNOWN_HOSTS` (secret) | вывод `ssh-keyscan -t ed25519 109.248.31.104` |
+| `DEPLOY_URL` (variable) | `https://yerzat-delivery.duckdns.org`, для проверки `/health` после деплоя |
+
+## Обновление вручную
 
 ```sh
-cd delivery
-git pull
-cd deploy
-docker compose up -d --build app
+sudo -u deploy /opt/delivery/deploy/update.sh <полный sha коммита из main>
 ```
 
 Миграции применяются при старте приложения. Уже применённые миграции не меняются,

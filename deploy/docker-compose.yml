@@ -1,7 +1,10 @@
 # Запуск на сервере: PostgreSQL + сервис + Caddy (HTTPS с автоматическим сертификатом).
 # Порядок — в docs/DEPLOY.md. Настройки — в deploy/.env (образец — deploy/.env.example).
 #
-#   cd deploy && docker compose up -d --build
+#   cd deploy && docker compose up -d
+#
+# Образ сервиса собирает CI (ghcr.io/yerzat45/delivery); APP_IMAGE в .env задаёт версию,
+# deploy/update.sh меняет его при автодеплое. Собрать на месте: docker compose up -d --build.
 
 name: tms
 
@@ -15,6 +18,11 @@ services:
       POSTGRES_DB: tms
     volumes:
       - pgdata:/var/lib/postgresql/data
+    logging: &logging
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "3"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U tms -d tms"]
       interval: 5s
@@ -26,7 +34,7 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
-    image: tms:latest
+    image: ${APP_IMAGE:-ghcr.io/yerzat45/delivery:latest}
     restart: unless-stopped
     depends_on:
       postgres:
@@ -42,6 +50,7 @@ services:
     # Наружу не публикуется — только через Caddy.
     expose:
       - "8080"
+    logging: *logging
 
   caddy:
     image: caddy:2-alpine
@@ -58,6 +67,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    logging: *logging
 
 volumes:
   pgdata:
