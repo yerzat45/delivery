@@ -16,6 +16,7 @@ TMS — сервис адресной доставки по городу: от �
 ```
 backend/
   cmd/api/            точка входа HTTP API (main.go)
+  cmd/chatapp-check/  проверка настроек ChatApp: лицензии и мессенджеры, тестовое сообщение (-to +7...)
   internal/config/    настройки из переменных окружения
   internal/db/        пул pgx и запуск миграций goose
   internal/geocode/   клиент Геокодера 2GIS

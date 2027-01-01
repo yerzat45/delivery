@@ -14,7 +14,7 @@ import (
 )
 
 func TestChatAppSend(t *testing.T) {
-	var logins, sends atomic.Int32
+	var logins, sends, refreshes atomic.Int32
 	var revoke atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -29,6 +29,17 @@ func TestChatAppSend(t *testing.T) {
 			n := logins.Add(1)
 			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
 				"accessToken": "tok" + string(rune('0'+n)), "accessTokenEndTime": time.Now().Add(24 * time.Hour).Unix(),
+				"refreshToken": "ref", "refreshTokenEndTime": time.Now().Add(14 * 24 * time.Hour).Unix(),
+			}})
+		case r.Method == "POST" && r.URL.Path == "/v1/tokens/refresh":
+			if r.Header.Get("Refresh") != "ref" {
+				w.WriteHeader(403)
+				_, _ = w.Write([]byte(`{"success":false,"error":{"code":"ApiInvalidTokenError","message":"Invalid Token"}}`))
+				return
+			}
+			refreshes.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{
+				"accessToken": "tokR", "accessTokenEndTime": time.Now().Add(24 * time.Hour).Unix(),
 				"refreshToken": "ref", "refreshTokenEndTime": time.Now().Add(14 * 24 * time.Hour).Unix(),
 			}})
 		case r.Method == "POST" && r.URL.Path == "/v1/licenses/42/messengers/grWhatsApp/chats/77014445566/messages/text":
@@ -65,10 +76,25 @@ func TestChatAppSend(t *testing.T) {
 		t.Fatalf("token must be reused: logins=%d err=%v", logins.Load(), err)
 	}
 
-	// Токен отозван раньше срока: клиент перелогинивается и повторяет отправку один раз.
+	// Токен отозван раньше срока: клиент берёт новый по refresh-токену и повторяет отправку один раз.
 	revoke.Store(true)
-	if _, err := c.Send(ctx, "+77014445566", "привет", "t-1"); err != nil || logins.Load() != 2 || sends.Load() != 3 {
-		t.Fatalf("relogin: logins=%d sends=%d err=%v", logins.Load(), sends.Load(), err)
+	if _, err := c.Send(ctx, "+77014445566", "привет", "t-1"); err != nil || refreshes.Load() != 1 || logins.Load() != 1 || sends.Load() != 3 {
+		t.Fatalf("revoked: refreshes=%d logins=%d sends=%d err=%v", refreshes.Load(), logins.Load(), sends.Load(), err)
+	}
+
+	// Токен доступа истёк — обновляется по refresh-токену, без входа по паролю.
+	c.mu.Lock()
+	c.accessUntil = time.Now()
+	c.mu.Unlock()
+	if _, err := c.Send(ctx, "+77014445566", "привет", "t-1"); err != nil || refreshes.Load() != 2 || logins.Load() != 1 {
+		t.Fatalf("refresh: refreshes=%d logins=%d err=%v", refreshes.Load(), logins.Load(), err)
+	}
+	// Истёк и refresh-токен — вход по паролю.
+	c.mu.Lock()
+	c.accessUntil, c.refreshUntil = time.Now(), time.Now()
+	c.mu.Unlock()
+	if _, err := c.Send(ctx, "+77014445566", "привет", "t-1"); err != nil || logins.Load() != 2 {
+		t.Fatalf("expired refresh: logins=%d err=%v", logins.Load(), err)
 	}
 
 	if _, err := c.Send(ctx, "+77000000000", "привет", "t-1"); err == nil {

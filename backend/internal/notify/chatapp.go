@@ -141,11 +141,13 @@ func (c *ChatApp) token(ctx context.Context) (string, error) {
 		return c.access, nil
 	}
 	var t tokens
-	var err error
+	err := errors.New("no refresh token")
 	if c.refresh != "" && now.Add(time.Minute).Before(c.refreshUntil) {
 		err = c.do(ctx, http.MethodPost, "/v1/tokens/refresh", map[string]string{"Refresh": c.refresh}, nil, &t)
 	}
-	if c.refresh == "" || err != nil {
+	// Refresh-токена нет, он истёк или ChatApp его отверг — входим заново по паролю.
+	if err != nil {
+		t = tokens{}
 		err = c.do(ctx, http.MethodPost, "/v1/tokens", nil,
 			map[string]string{"email": c.Email, "password": c.Password, "appId": c.AppID}, &t)
 	}
@@ -209,4 +211,19 @@ func (c *ChatApp) Send(ctx context.Context, phone, text, tracking string) (strin
 		}
 		return strings.Trim(string(out.ID), `"`), err
 	}
+}
+
+// Licenses возвращает список лицензий аккаунта (GET /v1/licenses) как есть — для проверки
+// настроек: там видны licenseId и типы подключённых мессенджеров.
+func (c *ChatApp) Licenses(ctx context.Context) (json.RawMessage, error) {
+	if c == nil || c.Email == "" || c.Password == "" || c.AppID == "" {
+		return nil, ErrNotConfigured
+	}
+	tok, err := c.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out json.RawMessage
+	err = c.do(ctx, http.MethodGet, "/v1/licenses", map[string]string{"Authorization": tok}, nil, &out)
+	return out, err
 }
