@@ -27,9 +27,9 @@ backend/
   internal/httpapi/   роутер chi и обработчики, отдача SPA (static.go); testenv_test.go — общий тестовый env с токеном
   migrations/         SQL-миграции goose (встраиваются в бинарник через embed)
 frontend/
-  src/router.tsx      маршруты: /, /login, /register, /dispatcher, /dispatcher/couriers, /courier, /client, /track/:code
+  src/router.tsx      маршруты: /, /login, /register, /dispatcher, /dispatcher/couriers, /dispatcher/clients, /courier, /client, /track/:code
   src/auth.ts         сессия (JWT в localStorage), RequireRole.tsx — защита разделов по роли
-  src/pages/          страницы разделов (dispatcher/ — карта MapGL, форма, панель заявки, курьеры;
+  src/pages/          страницы разделов (dispatcher/ — карта MapGL, форма, панель заявки, курьеры, клиенты;
                       CourierPage + courier/ — мобильная часть курьера; ClientPage — заказы клиента,
                       RegisterPage — регистрация клиента)
   src/api.ts          запросы к API
@@ -84,7 +84,8 @@ cd frontend && npm run build          # tsc + vite build
   `orders.Store.ChangeStatus`, допустимые переходы — в `transitions` (`backend/internal/orders`).
   Курьеру доступны только `courierTransitions` (через `StatusChange.AsCourier`), клиенту — `clientTransitions`.
 - Роли: `dispatcher`, `courier` и `client` (таблица `users`, у курьера `courier_id`). Клиент регистрируется сам
-  (`POST /api/auth/register`, логин — телефон, без SMS), оформляет заказы (`orders.client_id`) и видит только свои.
+  (`POST /api/auth/register`, логин — телефон, без SMS), оформляет заказы (`orders.client_id`) и видит только свои. Диспетчер видит список клиентов
+  (`GET /api/clients`, `auth.Service.Clients`) и заказы клиента (`GET /api/orders?client_id=`).
   В роутере группы: публичная (`/health`, `POST /api/auth/login`, `POST /api/auth/register`, `/api/track/{код}`),
   диспетчер, курьер (`/api/courier/...`), клиент (`/api/client/...`); `/api/geocode` — диспетчеру и клиенту.
   Курьер и клиент — из токена `auth.FromContext`, не из пути. Новый маршрут кладите в группу нужной роли;

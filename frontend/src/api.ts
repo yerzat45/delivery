@@ -121,13 +121,14 @@ export type OrderFields = {
   comment: string
 }
 
-export type OrdersFilter = { status?: OrderStatus; active?: boolean; courierId?: number }
+export type OrdersFilter = { status?: OrderStatus; active?: boolean; courierId?: number; clientId?: number }
 
 export async function fetchOrders(filter: OrdersFilter = {}): Promise<Order[]> {
   const qs = new URLSearchParams({ limit: '500' })
   if (filter.status) qs.set('status', filter.status)
   if (filter.active) qs.set('active', 'true')
   if (filter.courierId) qs.set('courier_id', String(filter.courierId))
+  if (filter.clientId) qs.set('client_id', String(filter.clientId))
   const body = await request<{ items: Order[] }>(`/api/orders?${qs}`)
   return body.items
 }
@@ -204,6 +205,22 @@ export function updateCourier(
 }
 
 /** Публичные настройки: ключ 2GIS MapGL и центр карты [долгота, широта]. */
+/** Клиент в списке диспетчера: учётная запись и сводка по заказам. */
+export type Client = {
+  id: number
+  phone: string
+  full_name: string
+  is_active: boolean
+  created_at: string
+  orders_count: number
+  last_order_at: string | null
+}
+
+export async function fetchClients(): Promise<Client[]> {
+  const body = await request<{ items: Client[] }>('/api/clients')
+  return body.items
+}
+
 export type AppConfig = { mapgl_key: string; city: string; map_center: [number, number] | null }
 
 export function fetchConfig(): Promise<AppConfig> {

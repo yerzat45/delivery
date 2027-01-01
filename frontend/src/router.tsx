@@ -7,6 +7,7 @@ import { DispatcherPage } from './pages/DispatcherPage'
 import { CourierPage } from './pages/CourierPage'
 import { DispatcherLayout } from './pages/dispatcher/DispatcherLayout'
 import { CouriersPage } from './pages/dispatcher/CouriersPage'
+import { ClientsPage } from './pages/dispatcher/ClientsPage'
 import { TrackPage } from './pages/TrackPage'
 import { RegisterPage } from './pages/RegisterPage'
 import { ClientPage } from './pages/ClientPage'
@@ -36,6 +37,7 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <DispatcherPage /> },
           { path: 'couriers', element: <CouriersPage /> },
+          { path: 'clients', element: <ClientsPage /> },
         ],
       },
       {

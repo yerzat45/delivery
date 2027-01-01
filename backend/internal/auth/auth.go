@@ -321,3 +321,39 @@ func (s *Service) Middleware(onError func(w http.ResponseWriter, code int), role
 
 // String — для логов.
 func (u User) String() string { return fmt.Sprintf("%s#%d(%s)", u.Role, u.ID, u.Login) }
+
+// ClientSummary — клиент в списке диспетчера: учётная запись и сводка по его заказам.
+type ClientSummary struct {
+	ID          int64      `json:"id"`
+	Phone       string     `json:"phone"`
+	FullName    string     `json:"full_name"`
+	IsActive    bool       `json:"is_active"`
+	CreatedAt   time.Time  `json:"created_at"`
+	OrdersCount int        `json:"orders_count"`
+	LastOrderAt *time.Time `json:"last_order_at"`
+}
+
+// Clients — клиенты, новые первыми, с числом заказов и датой последнего.
+func (s *Service) Clients(ctx context.Context) ([]ClientSummary, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT u.id, u.login, u.full_name, u.is_active, u.created_at,
+		       count(o.id), max(o.created_at)
+		FROM users u
+		LEFT JOIN orders o ON o.client_id = u.id
+		WHERE u.role = 'client'
+		GROUP BY u.id
+		ORDER BY u.created_at DESC, u.id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ClientSummary{}
+	for rows.Next() {
+		var c ClientSummary
+		if err := rows.Scan(&c.ID, &c.Phone, &c.FullName, &c.IsActive, &c.CreatedAt, &c.OrdersCount, &c.LastOrderAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

@@ -177,6 +177,14 @@ func (a *ordersAPI) list(w http.ResponseWriter, r *http.Request) {
 		}
 		f.CourierID = id
 	}
+	if v := q.Get("client_id"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || id <= 0 {
+			writeError(w, http.StatusBadRequest, "Некорректный client_id", nil)
+			return
+		}
+		f.ClientID = id
+	}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 500 {

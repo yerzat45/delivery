@@ -376,6 +376,18 @@ table.orders small {
   gap: 0.5rem;
 }
 
+.client-orders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.client-orders li {
+  overflow-wrap: anywhere;
+}
+
 button.link {
   border: none;
   background: none;

@@ -40,6 +40,7 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 	ca := &couriersAPI{store: couriers.NewStore(pool)}
 	cma := &courierAppAPI{orders: oa.store, couriers: ca.store, ordersAPI: oa}
 	cla := &clientAppAPI{ordersAPI: oa}
+	cl := &clientsAPI{auth: deps.Auth}
 	cfg := newConfigAPI(deps.Map, deps.Geocoder)
 	if deps.Notifier != nil {
 		oa.store.OnStatus = deps.Notifier.Enqueue
@@ -95,6 +96,8 @@ func NewRouter(pool *pgxpool.Pool, deps Deps) http.Handler {
 				r.Patch("/{id}", ca.update)
 				r.Put("/{id}/password", aa.setCourierPassword)
 			})
+
+			r.Get("/clients", cl.list)
 		})
 
 		// Мобильная часть курьера: курьер — из токена.

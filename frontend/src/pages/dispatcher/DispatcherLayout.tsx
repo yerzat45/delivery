@@ -10,6 +10,7 @@ export function DispatcherLayout() {
             Заявки
           </NavLink>
           <NavLink to="/dispatcher/couriers">Курьеры</NavLink>
+          <NavLink to="/dispatcher/clients">Клиенты</NavLink>
         </nav>
       </div>
       <Outlet />
